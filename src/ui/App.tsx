@@ -6,11 +6,10 @@ import { TopBar } from './TopBar';
 import { ConditionsPanel } from './ConditionsPanel';
 import { TargetsPanel } from './TargetsPanel';
 import { Timeline } from './Timeline';
-import { LayerBar } from './LayerBar';
 import { TargetCard } from './TargetCard';
 import { SitePicker } from './SitePicker';
 import { GearPanel } from './GearPanel';
-import { AstroChat, AstroOrb } from '../agent/AstroChat';
+import { AstroChat } from '../agent/AstroChat';
 import { Credits } from './Credits';
 
 const CosmosStage = lazy(() => import('../cosmos/CosmosStage').then((m) => ({ default: m.CosmosStage })));
@@ -26,7 +25,7 @@ export function App() {
     history.replaceState(null, '', u);
   }, [v]);
   return (
-    <div class={`app view-${v}${chatOpen.value ? ' chat-open' : ''}`}>
+    <div class={`app view-${v}${chatOpen.value ? ' chat-open' : ''}${selected.value ? ' has-sel' : ''}`}>
       <div class="stage" style={{ visibility: v === 'sky' ? 'visible' : 'hidden' }}><SkyStage /></div>
       {cosmosMounted && (
         <Suspense fallback={<div class="stage loading-cosmos"><span class="caps">Loading the cosmos…</span></div>}>
@@ -39,12 +38,10 @@ export function App() {
           <ConditionsPanel />
           <TargetsPanel />
           {selected.value && <TargetCard key={selected.value} />}
-          <LayerBar />
           <Timeline />
         </>
       )}
       {v === 'cosmos' && cosmosMounted && <Suspense fallback={null}><CosmosUI /></Suspense>}
-      <AstroOrb />
       {chatOpen.value && <AstroChat />}
       {sitePicker.value && <SitePicker />}
       {gearOpen.value && <GearPanel />}

@@ -28,6 +28,17 @@ const vlen = (a: V3) => Math.hypot(a[0], a[1], a[2]);
 const vnorm = (a: V3): V3 => { const l = vlen(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const vcross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const vdot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** great-circle interpolation between unit vectors (picks a sensible axis when they are opposite) */
+function slerpV(a: V3, b: V3, t: number): V3 {
+  const d = clamp(vdot(a, b), -1, 1);
+  if (d > 0.9999) return vnorm(vadd(vscale(a, 1 - t), vscale(b, t)));
+  let axis = vcross(a, b);
+  if (vlen(axis) < 1e-6) axis = Math.abs(a[1]) < 0.9 ? vcross(a, [0, 1, 0]) : vcross(a, [1, 0, 0]);
+  const ang = Math.acos(d) * t;
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...vnorm(axis)), ang);
+  const v = new THREE.Vector3(...a).applyQuaternion(q);
+  return [v.x, v.y, v.z];
+}
 const eqVecW = (v: { x: number; y: number; z: number }, k = 1): V3 => vscale(mulMV(EQ2W, [v.x, v.y, v.z]), k);
 const radecW = (ra: number, dec: number) => mulMV(EQ2W, radec2vec(ra, dec));
 
@@ -91,7 +102,10 @@ export class Cosmos {
   camW: V3 = [0, 0, 0];
   date = new Date();
   fov = 50;
-  private flight: null | { t0: number; dur: number; from: V3; dA: number; dB: number; yawA: number; yawB: number; pA: number; pB: number; qA: THREE.Quaternion; qB: THREE.Quaternion; sep: number } = null;
+  /** a flight: turn to face the target from where you are, then glide in along the line of sight (log-distance),
+   *  swinging gently onto the final viewing angle, with the target locked dead-centre for the whole approach */
+  private flight: null | { t0: number; dur: number; P0: V3; look0: THREE.Quaternion; d0: number; dB: number; u0: V3; uB: V3; yawB: number; pB: number; qA: THREE.Quaternion; qB: THREE.Quaternion } = null;
+  private lookQ = new THREE.Quaternion();
   private vel = { yaw: 0, pitch: 0, zoom: 0 };
   // layers
   private sky!: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
@@ -182,10 +196,10 @@ export class Cosmos {
     const disc = new THREE.Mesh(new THREE.PlaneGeometry(2 * MW.rMax, 2 * MW.rMax), this.discMat);
     disc.scale.setScalar(1000); disc.frustumCulled = false; disc.renderOrder = 1;
     this.mwMats.push(this.discMat);
-    const clouds = new THREE.Points(pointsGeometry(g.clouds), this.partMat(0, 26, 1.5));
+    const clouds = new THREE.Points(pointsGeometry(g.clouds), this.partMat(0, 16, 1.5));
     const hii = new THREE.Points(pointsGeometry(g.hii), this.partMat(0, 14, 1.5));
     const stars = new THREE.Points(pointsGeometry(g.stars), this.partMat(1, 3, 1.6));
-    const dust = new THREE.Points(pointsGeometry(g.dust), this.partMat(0, 40, 1.5, true));
+    const dust = new THREE.Points(pointsGeometry(g.dust), this.partMat(0, 30, 1.2, true));
     clouds.renderOrder = 2; hii.renderOrder = 3; stars.renderOrder = 4; dust.renderOrder = 5;
     for (const o of [disc, clouds, hii, stars, dust]) { o.frustumCulled = false; this.mw.add(o); }
     this.pcScene.add(this.mw);
@@ -486,7 +500,6 @@ export class Cosmos {
   flyTo(key: string, opts: { dist?: number; instant?: boolean } = {}) {
     const f = this.focusFor(key);
     if (!f) return false;
-    const from = this.focusPos();
     const to = f.pos();
     const dB = clamp(opts.dist ?? f.defDist, f.minDist, 3e7 * PC_KM);
     const qB = this.frameFor(f.frame).slerp(this.frameFor('gal'), smooth(2, 400, dB / PC_KM));
@@ -503,16 +516,21 @@ export class Cosmos {
     if (opts.instant) {
       this.focus = f; this.dist = dB; this.yaw = yawB; this.pitch = pB; this.frameQ.copy(qB); this.flight = null; return true;
     }
-    const dA = this.dist;
-    const sep = vlen(vsub(to, from));
-    let dy = yawB - this.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    const span = Math.abs(Math.log10(Math.max(dA, dB, sep) / Math.min(dA, dB)));
-    this.flight = { t0: performance.now(), dur: clamp(1500 + span * 320, 1600, 7000), from, dA, dB, yawA: this.yaw, yawB: this.yaw + dy, pA: this.pitch, pB, qA: this.frameQ.clone(), qB, sep };
+    const P0: V3 = [...this.camW] as V3;
+    const rel0 = vsub(P0, to), d0 = Math.max(vlen(rel0), f.minDist);
+    const u0 = vlen(rel0) > 0 ? vnorm(rel0) : [0, 0, 1] as V3;
+    const offB = new THREE.Vector3(Math.sin(yawB) * Math.cos(pB), Math.sin(pB), Math.cos(yawB) * Math.cos(pB)).applyQuaternion(qB);
+    const uB: V3 = [offB.x, offB.y, offB.z];
+    const turn = Math.acos(clamp(vdot(vnorm(vsub(to, P0)), this.lookDir()), -1, 1)); // how far we must turn first
+    const span = Math.abs(Math.log10(d0 / dB));
+    const dur = clamp(1300 + span * 300 + turn * 380, 1500, 7500);
+    this.flight = { t0: performance.now(), dur, P0, look0: this.lookQ.clone(), d0, dB, u0, uB, yawB, pB, qA: this.frameQ.clone(), qB };
     this.focus = f;
     this.vel = { yaw: 0, pitch: 0, zoom: 0 };
     return true;
   }
   get flying() { return !!this.flight; }
+  private lookDir(): V3 { const v = new THREE.Vector3(0, 0, -1).applyQuaternion(this.lookQ); return [v.x, v.y, v.z]; }
   private focusPos(): V3 {
     if (!this.flight) return this.focus.pos();
     return this.curFocus;
@@ -554,33 +572,41 @@ export class Cosmos {
       if (Math.abs(this.vel.zoom) > 1e-5) this.applyZoom(this.vel.zoom * dt * 30);
     }
     // camera
-    let focusW = this.focus.pos();
+    const focusW = this.focus.pos();
     if (this.flight) {
       const fl = this.flight;
       const t = clamp((now - fl.t0) / fl.dur, 0, 1);
-      const s = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-      const w = 0.5 - 0.5 * Math.cos(Math.PI * smooth(0.12, 0.88, t));
-      const toW = this.focus.pos();
-      focusW = vadd(fl.from, vscale(vsub(toW, fl.from), w));
-      const la = Math.log(fl.dA), lb = Math.log(fl.dB);
-      const hump = Math.max(0, Math.log(fl.sep * 1.1 + 1) - Math.max(la, lb));
-      this.dist = Math.exp(la + (lb - la) * s + hump * Math.pow(Math.sin(Math.PI * t), 0.9));
-      this.yaw = fl.yawA + (fl.yawB - fl.yawA) * s;
-      this.pitch = fl.pA + (fl.pB - fl.pA) * s;
-      this.frameQ.slerpQuaternions(fl.qA, fl.qB, s);
-      if (t >= 1) this.flight = null;
+      const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+      // 1) the first part of the flight turns the camera to face the target, barely moving
+      const aim = ease(smooth(0, Math.min(0.32, 0.12 + fl.dur / 25000), t));
+      // 2) then the camera glides in; distance falls off on a log scale so huge leaps feel even
+      const go = ease(smooth(0.1, 1, t));
+      const swing = smooth(0.35, 1, t);
+      const d = Math.exp(Math.log(fl.d0) + (Math.log(fl.dB) - Math.log(fl.d0)) * go);
+      const u = slerpV(fl.u0, fl.uB, swing);
+      // at t = 0 this is exactly where the camera already was (u0, d0 were measured from there)
+      this.camW = vadd(focusW, vscale(u, d));
+      this.dist = vlen(vsub(this.camW, focusW));
+      const fq = fl.qA.clone().slerp(fl.qB, smooth(0.2, 1, t));
+      this.frameQ.copy(fq);
+      const toT = vnorm(vsub(focusW, this.camW));
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(fq);
+      const qT = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(0, 0, 0), new THREE.Vector3(...toT), up));
+      this.lookQ.copy(fl.look0).slerp(qT, aim);
+      this.curFocus = focusW;
+      if (t >= 1) { this.flight = null; this.yaw = fl.yawB; this.pitch = fl.pB; this.dist = fl.dB; this.frameQ.copy(fl.qB); }
     }
-    this.curFocus = focusW;
-    // as you pull back past a few parsecs the orbit frame eases into the galactic plane
-    const distPc = this.dist / PC_KM;
-    const base = this.flight ? this.frameQ.clone() : this.frameFor(this.focus.frame);
-    const q = this.flight ? base : base.clone().slerp(this.frameFor('gal'), smooth(2, 400, distPc));
-    if (!this.flight) this.frameQ.copy(q);
-    const off = new THREE.Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch)).applyQuaternion(q);
-    this.camW = [focusW[0] + off.x * this.dist, focusW[1] + off.y * this.dist, focusW[2] + off.z * this.dist];
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
-    const look = new THREE.Matrix4().lookAt(new THREE.Vector3(0, 0, 0), new THREE.Vector3(-off.x, -off.y, -off.z), up);
-    for (const c of [this.camPc, this.camKm]) { c.quaternion.setFromRotationMatrix(look); c.fov = this.fov; c.position.set(0, 0, 0); }
+    if (!this.flight) {
+      this.curFocus = focusW;
+      // as you pull back past a few parsecs the orbit frame eases into the galactic plane
+      const q = this.frameFor(this.focus.frame).slerp(this.frameFor('gal'), smooth(2, 400, this.dist / PC_KM));
+      this.frameQ.copy(q);
+      const off = new THREE.Vector3(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch)).applyQuaternion(q);
+      this.camW = [focusW[0] + off.x * this.dist, focusW[1] + off.y * this.dist, focusW[2] + off.z * this.dist];
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+      this.lookQ.setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(0, 0, 0), new THREE.Vector3(-off.x, -off.y, -off.z), up));
+    }
+    for (const c of [this.camPc, this.camKm]) { c.quaternion.copy(this.lookQ); c.fov = this.fov; c.position.set(0, 0, 0); }
     const camPcW: V3 = vscale(this.camW, 1 / PC_KM);
     const dSun = vlen(camPcW);
     const pxPerRad = (this.size.h * this.dpr / 2) / Math.tan(this.fov * D2R / 2);
@@ -838,7 +864,7 @@ export class Cosmos {
     const add = (key: string, text: string, relKm: V3, kind: string, alpha: number, rPx = 0) => {
       if (alpha <= 0.02) return;
       // a body that fills the view is introduced by the info card, not a label
-      if (rPx > 140) return;
+      if (rPx > 48) return;
       const p = this.project(relKm); if (!p) return;
       if (p.x < -50 || p.y < -50 || p.x > this.size.w + 50 || p.y > this.size.h + 50) return;
       const d = vlen(relKm);

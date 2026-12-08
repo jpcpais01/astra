@@ -29,44 +29,43 @@ export function TargetCard() {
   return (
     <section class="tcard glass hi rise" onPointerMove={glassTrack}>
       <header class="tc-head">
-        <div>
-          <div class="caps">{typeName}{t.con ? ` · ${t.con}` : ''}</div>
-          <h2 class="gt tc-title">{t.name}</h2>
-          {t.sub && <div class="dim">{t.sub}</div>}
+        <button class="btn sm tc-back" onClick={() => (selected.value = null)} title="Back to all targets"><I.chevL /> Targets</button>
+        <div class="seg small tc-tabs">
+          <button class={tab === 'view' ? 'on' : ''} onClick={() => setTab('view')}>Your view</button>
+          <button class={tab === 'data' ? 'on' : ''} onClick={() => setTab('data')}>Details</button>
         </div>
-        <button class="btn icon" onClick={() => (selected.value = null)} title="Close"><I.close /></button>
       </header>
+      <h2 class="gt tc-title">{t.name}</h2>
+      <div class="dim tc-sub">{[typeName, t.sub, t.con].filter(Boolean).join(' · ')}</div>
       <div class="verdict">
-        <ScoreRing score={r.v.score} grade={r.v.grade} />
-        <div>
+        <ScoreRing score={r.v.score} grade={r.v.grade} size={42} />
+        <div class="vtext">
           <div class={`vlabel g${r.v.grade}`}>{r.v.label}{g.mode === 'imaging' && g.camera ? ' to image' : ' to see'}</div>
           <div class="vwhy">{r.v.why || (r.alt > 0 ? 'Nothing in the way' : '')}{r.v.best ? ` · use ${r.v.best}` : ''}</div>
-          {r.best && r.best.alt > 0 && <button class="link" onClick={() => setTime(new Date(r.best!.time))}>Best tonight: {fTime(r.best.time, s)} at {r.best.alt.toFixed(0)}° → {r.best.v.label}</button>}
+          {r.best && r.best.alt > 0 && <button class="link" onClick={() => setTime(new Date(r.best!.time))}>Best tonight {fTime(r.best.time, s)} at {r.best.alt.toFixed(0)}° · {r.best.v.label}</button>}
         </div>
       </div>
-      <div class="seg tc-tabs">
-        <button class={tab === 'view' ? 'on' : ''} onClick={() => setTab('view')}>Your view</button>
-        <button class={tab === 'data' ? 'on' : ''} onClick={() => setTab('data')}>Data</button>
+      <div class="tc-main">
+        {tab === 'view' ? <Preview t={t} margin={r.v.margin} alt={r.alt} /> : (
+          <div class="tc-data">
+            <Row k="RA / Dec (J2000)" v={`${fmtRA(t.ra)}  ${fmtAngle(t.dec)}`} mono />
+            <Row k="Altitude / azimuth" v={`${r.alt.toFixed(1)}° · ${r.az.toFixed(1)}° ${azName(r.az)}`} mono />
+            {t.kind !== 'planet' && t.kind !== 'moon' && <Row k="Rise · transit · set" v={ev.circumpolar ? `Circumpolar · transit ${fTime(ev.transit, s)} at ${ev.maxAlt.toFixed(0)}°` : ev.never ? 'Never rises here' : `${fTime(ev.rise, s)} · ${fTime(ev.transit, s)} (${ev.maxAlt.toFixed(0)}°) · ${fTime(ev.set, s)}`} />}
+            {t.mag != null && <Row k="Magnitude" v={t.mag.toFixed(2)} mono />}
+            {t.a && <Row k="Size" v={`${fmtSize(t.a)}${t.b ? ` × ${fmtSize(t.b)}` : ''}`} />}
+            {t.sb && <Row k="Surface brightness" v={`${t.sb.toFixed(1)} mag/″² (B)`} />}
+            {t.diam && <Row k="Apparent diameter" v={`${t.diam.toFixed(1)}″`} />}
+            {starInfo && starInfo.d && <Row k="Distance" v={`${(starInfo.d * 3.2616).toFixed(starInfo.d < 10 ? 2 : 0)} light-years`} />}
+            {starInfo && starInfo.sp && <Row k="Spectral type" v={starInfo.sp} />}
+            {starInfo && starInfo.L && <Row k="Luminosity" v={`${starInfo.L.toLocaleString(undefined, { maximumFractionDigits: 1 })} × Sun`} />}
+            {Object.entries(r.v.detail).map(([k, v]) => <Row k={k} v={v} />)}
+            <AltChart t={t} nStart={n.start.getTime()} />
+          </div>
+        )}
       </div>
-      {tab === 'view' ? <Preview t={t} margin={r.v.margin} alt={r.alt} /> : (
-        <div class="tc-data">
-          <Row k="RA / Dec (J2000)" v={`${fmtRA(t.ra)}  ${fmtAngle(t.dec)}`} mono />
-          <Row k="Altitude / azimuth" v={`${r.alt.toFixed(1)}° · ${r.az.toFixed(1)}° ${azName(r.az)}`} mono />
-          {t.kind !== 'planet' && t.kind !== 'moon' && <Row k="Rise · transit · set" v={ev.circumpolar ? `Circumpolar · transit ${fTime(ev.transit, s)} at ${ev.maxAlt.toFixed(0)}°` : ev.never ? 'Never rises here' : `${fTime(ev.rise, s)} · ${fTime(ev.transit, s)} (${ev.maxAlt.toFixed(0)}°) · ${fTime(ev.set, s)}`} />}
-          {t.mag != null && <Row k="Magnitude" v={t.mag.toFixed(2)} mono />}
-          {t.a && <Row k="Size" v={`${fmtSize(t.a)}${t.b ? ` × ${fmtSize(t.b)}` : ''}`} />}
-          {t.sb && <Row k="Surface brightness" v={`${t.sb.toFixed(1)} mag/″² (B)`} />}
-          {t.diam && <Row k="Apparent diameter" v={`${t.diam.toFixed(1)}″`} />}
-          {starInfo && starInfo.d && <Row k="Distance" v={`${(starInfo.d * 3.2616).toFixed(starInfo.d < 10 ? 2 : 0)} light-years`} />}
-          {starInfo && starInfo.sp && <Row k="Spectral type" v={starInfo.sp} />}
-          {starInfo && starInfo.L && <Row k="Luminosity" v={`${starInfo.L.toLocaleString(undefined, { maximumFractionDigits: 1 })} × Sun`} />}
-          {Object.entries(r.v.detail).map(([k, v]) => <Row k={k} v={v} />)}
-        </div>
-      )}
-      <AltChart t={t} nStart={n.start.getTime()} />
       <div class="tc-actions">
         <button class="btn" onClick={() => (skyAim.value = { ra: t.ra, dec: t.dec, fov: aimFov(r), n: Date.now() })}><I.target /> Center</button>
-        {cosmosKey && <button class="btn" onClick={() => { view.value = 'cosmos'; cosmosAim.value = { target: cosmosKey, n: Date.now() }; }}><I.orbit /> Fly there in 3D</button>}
+        {cosmosKey && <button class="btn" onClick={() => { view.value = 'cosmos'; cosmosAim.value = { target: cosmosKey, n: Date.now() }; }}><I.orbit /> Fly in 3D</button>}
         <button class="btn solid" onClick={() => { chatOpen.value = true; askAstro(`Tell me about ${t.name}${t.sub ? ` (${t.sub})` : ''} and how to observe it tonight with my gear.`); }}><I.sparkle /> Ask Astro</button>
       </div>
     </section>
@@ -120,18 +119,20 @@ function Preview({ t, margin, alt }: { t: ReturnType<typeof findTarget> & {}; ma
   const diskPct = solar && t.diam ? clamp((t.diam / 3600 / fov) * 100, 2, 300) : 0;
   return (
     <div class="preview-wrap">
-      <div class={`preview ${imaging ? 'rect' : 'eyepiece'}`} style={{ aspectRatio: `${1 / aspect}` }}>
+      <div class="preview-box">
+      <div class={`preview ${imaging ? 'rect' : 'eyepiece'}`} style={{ aspectRatio: `${1 / aspect}`, '--ar': aspect } as any} title={solar ? 'Rendered from mission maps' : 'DSS2 survey imagery, simulated for your sky'}>
         {url && <img src={url} alt="" loading="lazy" style={{ filter }} onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = 'none')} />}
         {solar && <div class="pdisk" style={{ width: `${diskPct}%`, backgroundImage: `url(${tex})`, filter: `blur(${blur}px)` }}><i style={{ background: phaseShade(t.kind === 'moon' ? snap.moon.phaseAngle : snap.planets.find((p) => p.id === t.name)?.phaseAngle || 0) }} /></div>}
         <div class="skyglow" style={{ opacity: imaging ? sky * 0.25 : sky * 0.5 }} />
         {alt < 0 && <div class="pnote">Below the horizon now</div>}
         {snap.ctx.cloud > 0.6 && alt > 0 && <div class="pnote">Clouded out at this hour</div>}
       </div>
+      </div>
       <div class="pmeta">
         {imaging && sf ? <span>{g.camera!.name} · {fmtSize(sf.w * 60)} × {fmtSize(sf.h * 60)} · {sf.scale.toFixed(2)}″/px</span> :
           mags.length > 1 ? <div class="seg small">{mags.map((m, i) => <button class={i === mi ? 'on' : ''} onClick={() => setMi(i)}>{Math.round(m.mag)}×</button>)}</div> :
             <span>{mag?.label} · {fmtSize((mag?.tfov || 0) * 60)} field</span>}
-        <span class="muted small">{solar ? 'Rendered from mission maps' : 'DSS2 survey imagery, simulated for your sky'}</span>
+        <span class="muted small">{solar ? 'Mission maps' : 'DSS2 imagery'}</span>
       </div>
     </div>
   );

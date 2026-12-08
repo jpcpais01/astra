@@ -83,7 +83,7 @@ function Row({ r, i, siteTz }: { r: Ranked; i: number; siteTz: any }) {
       <div class="tmain">
         <div class="tname"><span class="serif">{r.t.name}</span>{r.t.messier && r.t.name !== `M${r.t.messier}` && <span class="tag">M{r.t.messier}</span>}</div>
         <div class="tsub">{typeName}{r.t.mag != null ? ` · ${r.t.mag.toFixed(1)} mag` : ''}{r.t.a ? ` · ${fmtSize(r.t.a)}` : ''}</div>
-        <div class="twhy">{r.alt > 0 ? `${r.alt.toFixed(0)}° ${azName(r.az)}` : 'Below horizon'}{r.best && r.best.alt > 0 ? ` · best ${fTime(r.best.time, siteTz)} at ${r.best.alt.toFixed(0)}°` : ''}{r.v.why ? ` · ${r.v.why}` : ''}</div>
+        <div class="twhy">{r.alt > 0 ? `${r.alt.toFixed(0)}° ${azName(r.az)} now` : 'Below horizon'}{r.best && r.best.alt > 0 ? ` · best ${fTime(r.best.time, siteTz)}` : ''}</div>
       </div>
       <div class={`grade g${g}`}>
         <span class="gl">{r.v.label}</span>

@@ -306,7 +306,8 @@ varying vec3 vC; varying float vA;
 void main() {
   vec2 q = gl_PointCoord * 2.0 - 1.0; float r2 = dot(q, q);
   if (r2 > 1.0) discard;
-  float s = exp(-r2 * 2.6) * (1.0 - r2);
+  // compact, overlapping knots: dense lanes read as sharp-edged structure, never a blurred smear
+  float s = pow(1.0 - r2, 1.6);
   gl_FragColor = vec4(vec3(0.0), clamp(s * vA * vC.r, 0.0, 0.85));
 }`;
 

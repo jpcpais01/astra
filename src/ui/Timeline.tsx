@@ -4,6 +4,7 @@ import { site, simTime, live, timeRate, weather, setTime, goLive, selected } fro
 import { fTime, fHour, toLocalInput, fromLocalInput, fDateLong } from './fmt';
 import { I } from './icons';
 import { glassTrack } from './TopBar';
+import { LayersMenu } from './LayerBar';
 import { observer, A, lstDeg } from '../astro/ephem';
 import { D2R, clamp } from '../astro/math';
 
@@ -79,6 +80,10 @@ export function Timeline() {
         <div class="seg small">
           {RATES.map((r) => <button class={playing && timeRate.value === r ? 'on' : ''} onClick={() => { live.value = false; timeRate.value = r; }}>{r === 60 ? '1m/s' : r === 600 ? '10m/s' : '1h/s'}</button>)}
         </div>
+        <div class="tl-legend">
+          <span><i class="lg-dark" />Darkness</span><span><i class="lg-cloud" />Clouds</span><span><i class="lg-moon" />Moon up</span>{sel && <span class="lg-sel"><i class="lg-alt" />{sel.name}</span>}
+        </div>
+        <LayersMenu />
       </div>
       <div class="tl-track" ref={bar} onPointerDown={onDown}>
         <div class="tl-sky" style={{ background: sky.grad }} />
@@ -90,9 +95,7 @@ export function Timeline() {
         <div class="tl-ticks">{ticks.map((tt) => <span style={{ left: `${((tt - t0) / (t1 - t0)) * 100}%` }}>{fHour(tt, s)}</span>)}</div>
         <div class="tl-cursor" style={{ left: `${pos * 100}%` }}><span class="num">{fTime(simTime.value, s)}</span></div>
       </div>
-      <div class="tl-legend">
-        <span><i class="lg-dark" />Darkness</span><span><i class="lg-cloud" />Cloud cover</span><span><i class="lg-moon" />Moon up</span>{sel && <span><i class="lg-alt" />{sel.name}</span>}
-      </div>
+
     </footer>
   );
 }

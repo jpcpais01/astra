@@ -46,7 +46,7 @@ function push(s: PointSet, x: number, y: number, z: number, size: number, r: num
 
 export function buildMilkyWay(scale = 1) {
   const r = rng(42), noise = makeNoise2(5);
-  const clouds = set(Math.round(150000 * scale)), stars = set(Math.round(60000 * scale)), hii = set(3000), dust = set(Math.round(42000 * scale));
+  const clouds = set(Math.round(150000 * scale)), stars = set(Math.round(140000 * scale)), hii = set(3000), dust = set(Math.round(110000 * scale));
   const L = MW.scaleLen;
   // disc star clouds, biased into the arms
   while (clouds.count < clouds.pos.length / 3 - 22000 * scale) {
@@ -99,7 +99,7 @@ export function buildMilkyWay(scale = 1) {
     const x = R * Math.cos(th), y = R * Math.sin(th);
     const f = armField(x, y);
     if (r() > 0.12 + 0.88 * Math.min(1, f.dust * (0.4 + noise(x * 1.3 + 7, y * 1.3 + 7)))) continue;
-    push(dust, x * 1000, y * 1000, gauss(r) * 55, 140 + 200 * r(), 0.11 + 0.08 * r(), 0, 0);
+    push(dust, x * 1000, y * 1000, gauss(r) * 45, 60 + 110 * r(), 0.075 + 0.06 * r(), 0, 0);
   }
   return { clouds, stars, hii, dust };
 }

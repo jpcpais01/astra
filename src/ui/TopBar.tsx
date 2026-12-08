@@ -3,6 +3,7 @@ import { view, site, simTime, live, sitePicker, gearOpen, gear, redLight, credit
 import { conditionsSummary } from '../astro/session';
 import { fTime, fDate } from './fmt';
 import { gearSummary } from '../astro/gear';
+import { AstroOrb } from '../agent/AstroChat';
 
 export function TopBar() {
   const s = site.value;
@@ -33,6 +34,7 @@ export function TopBar() {
           </button>
         </>}
       </nav>
+      <AstroOrb />
       <div class="glass pill tools hi" onPointerMove={glassTrack}>
         <button class={`btn icon${redLight.value ? ' on' : ''}`} title="Night vision (red light)" onClick={() => (redLight.value = !redLight.value)}><I.red /></button>
         <button class="btn icon" title="Data sources and credits" onClick={() => (creditsOpen.value = true)}><I.info /></button>

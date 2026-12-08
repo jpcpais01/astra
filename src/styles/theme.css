@@ -37,9 +37,9 @@ body { font: 400 14px/1.45 var(--sans); -webkit-font-smoothing: antialiased; let
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; }
 a { color: inherit; }
-* { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .14) transparent; }
-*::-webkit-scrollbar { width: 6px; height: 6px; }
-*::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .14); border-radius: 6px; }
+/* no visible scrollbars anywhere: panels are laid out to fit, long lists scroll with wheel/touch and fade at the edge */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
 :focus-visible { outline: 2px solid var(--lilac); outline-offset: 2px; }
 [hidden] { display: none !important; }
 
