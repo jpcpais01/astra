@@ -2,7 +2,6 @@
 // The browser owns the conversation and runs Astra's tools; this route adds the system prompt and tool schemas,
 // keeps the API key server-side, and streams one model turn back as Server-Sent Events.
 import Anthropic from '@anthropic-ai/sdk';
-import { TOOLS } from '../src/agent/schema';
 
 export const maxDuration = 300;
 
@@ -28,7 +27,9 @@ How to work
 - Times you mention are in the site's local time unless the person asks otherwise.
 - Format with light Markdown (short paragraphs, bullet lists, **bold** for object names when listing). No tables, no headings for short answers.`;
 
-const client = new Anthropic();
+// created on first use, so a missing key or a bad import becomes a readable error instead of a crashed function
+let client: Anthropic | null = null;
+let toolDefs: { name: string; description: string; input_schema: unknown }[] | null = null;
 
 function bad(status: number, message: string) {
   return new Response(JSON.stringify({ error: message }), { status, headers: { 'content-type': 'application/json' } });
@@ -44,6 +45,16 @@ export async function POST(request: Request): Promise<Response> {
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > MAX_MESSAGES) return bad(400, 'Bad conversation.');
   if (!messages.every((m) => (m.role === 'user' || m.role === 'assistant') && (typeof m.content === 'string' || Array.isArray(m.content)))) return bad(400, 'Bad message.');
   const context = typeof body.context === 'string' ? body.context.slice(0, 6000) : '';
+  try {
+    // Node ESM on Vercel needs the explicit .js extension; TypeScript maps it to schema.ts
+    if (!toolDefs) toolDefs = (await import('../src/agent/schema.js')).TOOLS;
+    if (!client) client = new Anthropic();
+  } catch (e) {
+    console.error('astro init:', e);
+    return bad(500, `Astro failed to start: ${(e as Error)?.message || e}`);
+  }
+  const TOOLS = toolDefs!;
+  const api = client!;
 
   const tools: Anthropic.Beta.BetaToolUnion[] = [
     ...TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema, eager_input_streaming: true }) as Anthropic.Beta.BetaTool),
@@ -61,7 +72,7 @@ export async function POST(request: Request): Promise<Response> {
     async start(ctrl) {
       const send = (o: unknown) => ctrl.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`));
       try {
-        const s = client.beta.messages.stream({
+        const s = api.beta.messages.stream({
           model: MODEL,
           max_tokens: 16000,
           betas: ['server-side-fallback-2026-07-01'],
@@ -84,7 +95,9 @@ export async function POST(request: Request): Promise<Response> {
         send({ t: 'final', message: { content: msg.content, stop_reason: msg.stop_reason, model: msg.model } });
       } catch (e) {
         const status = e instanceof Anthropic.APIError ? e.status : 0;
-        const message = status === 429 ? 'Astro is busy right now. Try again in a moment.' : status === 401 ? 'The API key was rejected.' : status === 529 ? 'Claude is overloaded. Try again shortly.' : request.signal.aborted ? 'Stopped.' : 'Astro lost the connection.';
+        const detail = e instanceof Anthropic.APIError ? (e.error as { error?: { message?: string } } | undefined)?.error?.message || e.message : (e as Error)?.message;
+        const message = status === 429 ? 'Astro is busy right now. Try again in a moment.' : status === 401 ? 'The API key was rejected: check ANTHROPIC_API_KEY in Vercel and redeploy.' : status === 529 ? 'Claude is overloaded. Try again shortly.' : request.signal.aborted ? 'Stopped.'
+          : `Astro hit an error${status ? ` (${status})` : ''}: ${detail || 'unknown'}`;
         send({ t: 'error', message, status });
         console.error('astro:', e);
       } finally {
