@@ -20,7 +20,7 @@ function md(src: string) {
     const ul = line.match(/^\s*[-•*]\s+(.*)$/), ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
     const kind = ul ? 'ul' : ol ? 'ol' : null;
     if (list && kind !== list) { out.push(`</${list}>`); list = null; }
-    if (kind) { if (!list) { out.push(`<${kind}>`); list = kind; } out.push(`<li>${inline((ul || ol)![1])}</li>`); continue; }
+    if (kind) { if (!list) { out.push(`<${kind}>`); list = kind; } const sub = /^(\s{2,}|\t)/.test(raw); out.push(`<li${sub ? ' class="sub"' : ''}>${inline((ul || ol)![1])}</li>`); continue; }
     const h = line.match(/^#{1,4}\s+(.*)$/);
     if (h) out.push(`<p class="h">${inline(h[1])}</p>`);
     else if (line.trim()) out.push(`<p>${inline(line)}</p>`);

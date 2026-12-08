@@ -287,7 +287,8 @@
 .orb-core::before { content: ''; position: absolute; inset: -5px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .25); box-shadow: -1px 0 0 rgba(255, 60, 120, .4), 1px 0 0 rgba(40, 190, 255, .4); animation: spin 14s linear infinite; border-top-color: transparent; }
 .orb-core.sm { width: 26px; height: 26px; }
 .orb-label { font: 400 19px/1 var(--serif); color: var(--ink); letter-spacing: -.01em; }
-.astro-chat { position: absolute; top: 74px; right: 14px; bottom: 14px; width: 404px; z-index: 40; display: flex; flex-direction: column; overflow: hidden; }
+.astro-chat { position: absolute; top: 74px; right: 14px; bottom: 122px; width: 404px; z-index: 40; display: flex; flex-direction: column; overflow: hidden; }
+.view-cosmos .astro-chat { bottom: 76px; }
 .app.chat-open .panel.right, .app.chat-open .cosmos-card, .app.chat-open .tcard { opacity: 0; pointer-events: none; transform: translateX(20px); }
 .ac-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px 16px; border-bottom: 1px solid var(--line); }
 .ac-title { font-size: 26px; }
@@ -307,6 +308,8 @@
 .md ul, .md ol { margin: 0 0 8px; padding-left: 18px; }
 .md li { margin: 3px 0; }
 .md li::marker { color: var(--lilac); }
+.md li.sub { margin-left: 18px; list-style-type: circle; }
+.md li.sub::marker { color: var(--ink-3); }
 .md b { font-weight: 600; color: #fff; }
 .md code { font: 500 12px/1 var(--mono); padding: 2px 5px; border-radius: 5px; background: rgba(255, 255, 255, .08); }
 .md a { color: var(--aqua); text-underline-offset: 3px; }
