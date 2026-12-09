@@ -2,9 +2,11 @@
 import * as THREE from 'three';
 import { ATMOS_FRAG, ATMOS_VERT, DISC_FRAG, DISC_VERT, LINE_FRAG, LINE_VERT, STAR_FRAG, STAR_VERT } from './shaders';
 import { EQ2GAL, M3, R2D, D2R, bvToRgb, clamp, mulMM, transpose, wrap360, radec2vec, V3 } from '../astro/math';
-import type { StarData, Constellation } from '../data/catalog';
+import type { StarData, Constellation, DSO } from '../data/catalog';
+import { buildDSOMesh } from './dso';
+import { sqmAt, type LPGrid } from '../data/lightpollution';
 import { magToNL, twilightMag, NATURAL_SKY } from '../astro/skyquality';
-import { A, Site } from '../astro/ephem';
+import { A, Site, refraction } from '../astro/ephem';
 import type { Snapshot } from '../astro/session';
 
 /** world (three) frame: x = east, y = up, z = south. HOR (x=N, y=W, z=up) → world */
@@ -38,9 +40,14 @@ export class SkyView {
   moon: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   planetDisc: Map<string, THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>> = new Map();
   planetPts: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  dso?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  domeTex: THREE.DataTexture;
+  private domeKey = '';
+  /** Galilean moons, apparent J2000 directions, for labels */
+  jupMoons: { id: string; vec: V3 }[] = [];
   snap: Snapshot | null = null;
   limitMag = 6;
-  showGrid = false; showConst = true; showMW = true; showGround = true; showClouds = true; showAtmos = true; showPlanets = true;
+  showGrid = false; showConst = true; showMW = true; showGround = true; showClouds = true; showAtmos = true; showPlanets = true; showDSO = true;
   dpr = 1;
   private clock = new THREE.Clock();
   private size = { w: 1, h: 1 };
@@ -59,8 +66,12 @@ export class SkyView {
         uSunDir: { value: new THREE.Vector3(0, -1, 0) }, uMoonDir: { value: new THREE.Vector3(0, -1, 0) }, uMoonPhase: { value: 90 }, uMoonUp: { value: 0 },
         uK: { value: 0.2 }, uNatNL: { value: 60 }, uArtNL: { value: 0 }, uTwNL: { value: 0 }, uSunAlt: { value: -30 }, uAdapt: { value: 6000 },
         uGround: { value: 1 }, uAtmos: { value: 1 }, uClouds: { value: 1 }, uCloud: { value: 0 }, uCloudTime: { value: 0 }, uWind: { value: new THREE.Vector2(0.004, 0.001) },
+        uDome: { value: null }, uDomeNL: { value: 0 },
       },
     });
+    this.domeTex = new THREE.DataTexture(new Uint8Array(128 * 32 * 4), 128, 32, THREE.RGBAFormat);
+    this.domeTex.wrapS = THREE.RepeatWrapping; this.domeTex.magFilter = this.domeTex.minFilter = THREE.LinearFilter; this.domeTex.needsUpdate = true;
+    atmosMat.uniforms.uDome.value = this.domeTex;
     this.atmos = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), atmosMat);
     this.atmos.renderOrder = -10; this.atmos.frustumCulled = false;
     this.scene.add(this.atmos);
@@ -79,9 +90,9 @@ export class SkyView {
 
     // planets as points (bright, coloured), discs appear when resolvable
     const pg = new THREE.BufferGeometry();
-    pg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(8 * 3), 3));
-    pg.setAttribute('aMag', new THREE.Float32BufferAttribute(new Float32Array(8), 1));
-    pg.setAttribute('aColor', new THREE.Float32BufferAttribute(new Float32Array(8 * 3), 3));
+    pg.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(12 * 3), 3));
+    pg.setAttribute('aMag', new THREE.Float32BufferAttribute(new Float32Array(12).fill(99), 1));
+    pg.setAttribute('aColor', new THREE.Float32BufferAttribute(new Float32Array(12 * 3), 3));
     this.planetPts = new THREE.Points(pg, this.starMaterial());
     this.planetPts.frustumCulled = false; this.planetPts.renderOrder = 2;
     this.scene.add(this.planetPts);
@@ -93,6 +104,9 @@ export class SkyView {
       const d = this.makeDisc(`/tex/${p === 'Venus' ? 'venus' : p.toLowerCase()}_lo.webp`);
       d.renderOrder = 3; this.planetDisc.set(p, d); this.scene.add(d);
     }
+    const sat = this.planetDisc.get('Saturn')!.material.uniforms;
+    const ring = texLoader.load('/tex/saturn_ring.png'); ring.colorSpace = THREE.NoColorSpace;
+    sat.uRing.value = ring; sat.uHasRing.value = 1; sat.uQuad.value = 2.45;
   }
 
   private starMaterial() {
@@ -104,8 +118,9 @@ export class SkyView {
 
   private makeDisc(url: string) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
-      vertexShader: DISC_VERT, fragmentShader: DISC_FRAG, transparent: true, depthTest: false, depthWrite: false,
-      uniforms: { uTex: { value: tex(url) }, uSunV: { value: new THREE.Vector3() }, uNorthV: { value: new THREE.Vector3(0, 1, 0) }, uToCamV: { value: new THREE.Vector3(0, 0, 1) }, uGain: { value: 2.2 }, uEarthshine: { value: 0 }, uAlpha: { value: 1 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uCloud: { value: 0 }, uCloudTime: { value: 0 }, uWind: { value: new THREE.Vector2() } },
+      vertexShader: DISC_VERT, fragmentShader: DISC_FRAG, transparent: true, premultipliedAlpha: true, depthTest: false, depthWrite: false,
+      uniforms: { uTex: { value: tex(url) }, uSunV: { value: new THREE.Vector3() }, uNorthV: { value: new THREE.Vector3(0, 1, 0) }, uToCamV: { value: new THREE.Vector3(0, 0, 1) }, uGain: { value: 2.2 }, uEarthshine: { value: 0 }, uAlpha: { value: 1 }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uCloud: { value: 0 }, uCloudTime: { value: 0 }, uWind: { value: new THREE.Vector2() },
+        uQuad: { value: 1 }, uOcc: { value: 1 }, uRing: { value: null }, uHasRing: { value: 0 }, uRingR: { value: new THREE.Vector2(74500 / 58232, 140220 / 58232) } },
     }));
     m.frustumCulled = false; m.visible = false;
     return m;
@@ -119,6 +134,14 @@ export class SkyView {
   eqToWorld(v: V3): THREE.Vector3 {
     const m = this.Wm;
     return new THREE.Vector3(m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]);
+  }
+  /** apparent (refracted) world direction of an equatorial direction */
+  eqToApp(v: V3): THREE.Vector3 {
+    const w = this.eqToWorld(v);
+    const alt = Math.asin(clamp(w.y, -1, 1)) * R2D;
+    const a2 = (alt + refraction(alt)) * D2R;
+    const h = Math.hypot(w.x, w.z) || 1e-9;
+    return new THREE.Vector3(w.x / h * Math.cos(a2), Math.sin(a2), w.z / h * Math.cos(a2));
   }
   worldToEq(v: THREE.Vector3): V3 {
     const m = this.Wm; // orthonormal → transpose
@@ -165,6 +188,53 @@ export class SkyView {
     this.scene.add(this.lines);
   }
 
+  setDSO(list: DSO[]) {
+    if (this.dso || !list.length) return;
+    this.dso = buildDSOMesh(list);
+    const u = this.dso.material.uniforms, a = this.atmos.material.uniforms;
+    // share the sky's uniforms so each object is seen against exactly the sky behind it
+    for (const k of ['uSunDir', 'uMoonDir', 'uMoonPhase', 'uMoonUp', 'uK', 'uNatNL', 'uArtNL', 'uTwNL', 'uSunAlt', 'uAdapt', 'uDome', 'uDomeNL', 'uCloud', 'uCloudTime', 'uWind']) u[k] = a[k];
+    this.scene.add(this.dso);
+  }
+
+  /** Light domes: towns and cities around the site glow above the horizon in their direction. */
+  setLightDomes(g: LPGrid | null, s: Site) {
+    const key = g ? `${s.lat.toFixed(3)},${s.lon.toFixed(3)}` : '';
+    if (key === this.domeKey) return;
+    this.domeKey = key;
+    const u = this.atmos.material.uniforms;
+    if (!g) { u.uDomeNL.value = 0; return; }
+    const NA = 128, NH = 32, ND = 36;
+    const nat = 10 ** (-0.4 * 22.0);
+    const Rkm = 6371, lat0 = s.lat * D2R, lon0 = s.lon * D2R;
+    const dist: number[] = []; for (let k = 0; k < ND; k++) dist.push(4 * Math.pow(300 / 4, k / (ND - 1)));
+    const D = new Float32Array(NA * NH);
+    for (let i = 0; i < NA; i++) {
+      const az = (i / NA) * 2 * Math.PI;
+      for (let k = 0; k < ND; k++) {
+        const d = dist[k], dl = d / Rkm;
+        const la = Math.asin(Math.sin(lat0) * Math.cos(dl) + Math.cos(lat0) * Math.sin(dl) * Math.cos(az));
+        const lo = lon0 + Math.atan2(Math.sin(az) * Math.sin(dl) * Math.cos(lat0), Math.cos(dl) - Math.sin(lat0) * Math.sin(la));
+        const art = Math.max(0, 10 ** (-0.4 * sqmAt(g, la * R2D, lo * R2D, 0)) - nat) / nat;
+        if (art < 0.02) continue;
+        // a town's glow rises to an angle set by the height of the scattering air above it over its distance
+        const th0 = Math.atan(7 / d) * R2D + 1.2;
+        const w = art * Math.pow(d / 10, -0.9) * (d / ND);
+        for (let j = 0; j < NH; j++) { const alt = (j / (NH - 1)) * 40; D[j * NA + i] += w * Math.exp(-alt / th0); }
+      }
+    }
+    // scale against the site's own zenith light pollution so the domes sit on the same physical footing
+    let mean0 = 0; for (let i = 0; i < NA; i++) mean0 += D[i]; mean0 /= NA;
+    const artSite = Math.max(0, 10 ** (-0.4 * sqmAt(g, s.lat, s.lon, 0)) - nat) / nat;
+    const natNL = magToNL(NATURAL_SKY);
+    const scale = mean0 > 0 ? (Math.max(artSite, 0.02) * natNL * 5) / mean0 : 0;
+    let max = 0; for (const v of D) max = Math.max(max, v);
+    const px = this.domeTex.image.data as Uint8Array;
+    for (let i = 0; i < NA * NH; i++) { const v = max > 0 ? Math.round(Math.sqrt(D[i] / max) * 255) : 0; px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = v; px[i * 4 + 3] = 255; }
+    this.domeTex.needsUpdate = true;
+    u.uDomeNL.value = max * scale;
+  }
+
   resize(w: number, h: number, dpr: number) {
     this.size = { w, h }; this.dpr = dpr;
     this.renderer.setPixelRatio(dpr); this.renderer.setSize(w, h, false);
@@ -179,6 +249,7 @@ export class SkyView {
     this.W.set(Wm[0], Wm[1], Wm[2], 0, Wm[3], Wm[4], Wm[5], 0, Wm[6], Wm[7], Wm[8], 0, 0, 0, 0, 1);
     if (this.stars) this.stars.matrix.copy(this.W), (this.stars.matrixWorldNeedsUpdate = true);
     if (this.lines) this.lines.matrix.copy(this.W), (this.lines.matrixWorldNeedsUpdate = true);
+    if (this.dso) this.dso.matrix.copy(this.W), (this.dso.matrixWorldNeedsUpdate = true);
     const wToEq = transpose(Wm);
     const toGal = mulMM(EQ2GAL, wToEq);
     const u = this.atmos.material.uniforms;
@@ -194,7 +265,10 @@ export class SkyView {
     u.uTwNL.value = tw > 90 ? 0 : magToNL(tw);
     // partial dark adaptation to the zenith brightness
     const zen = magToNL(snap.zenith);
-    u.uAdapt.value = 9000 * Math.pow(Math.max(zen, 40) / 60, 0.62);
+    // by day the eye adapts fully to the sky, so the blue never burns out to white
+    const dayNL = tw > 90 ? 0 : magToNL(tw);
+    u.uAdapt.value = Math.max(9000 * Math.pow(Math.max(zen, 40) / 60, 0.62), dayNL * 1.35);
+    u.uMWnl.value = 2300;
     u.uCloud.value = this.showClouds ? cloudCover : 0;
     const w = Math.max(2, windKmh) * 0.00035;
     u.uWind.value.set(w * 0.8, w * 0.35);
@@ -220,32 +294,59 @@ export class SkyView {
       const c = colors[p.id]; pc.setXYZ(i, c[0], c[1], c[2]);
       this.placeDisc(this.planetDisc.get(p.id)!, p.vec, p.diamArcsec, snap.sun.vec, p.id, snap);
     });
-    pm.setX(7, 99);
+    // Jupiter's four big moons, visible in binoculars and every telescope
+    this.jupMoons = [];
+    const jup = snap.planets.find((p) => p.id === 'Jupiter');
+    let slot = 7;
+    if (jup) {
+      const jm = A.JupiterMoons(new Date(snap.t));
+      const J: V3 = [jup.vec[0] * jup.distAU, jup.vec[1] * jup.distAU, jup.vec[2] * jup.distAU];
+      const rJ = 69911 / 149597870.7;
+      for (const [id, sv, m0] of [['Io', jm.io, 5.0], ['Europa', jm.europa, 5.3], ['Ganymede', jm.ganymede, 4.6], ['Callisto', jm.callisto, 5.7]] as [string, A.StateVector, number][]) {
+        const P: V3 = [J[0] + sv.x, J[1] + sv.y, J[2] + sv.z];
+        const dd = Math.hypot(P[0], P[1], P[2]);
+        const v: V3 = [P[0] / dd, P[1] / dd, P[2] / dd];
+        // hidden behind the globe?
+        const along = sv.x * jup.vec[0] + sv.y * jup.vec[1] + sv.z * jup.vec[2];
+        const perp = Math.sqrt(Math.max(0, sv.x * sv.x + sv.y * sv.y + sv.z * sv.z - along * along));
+        const hidden = along > 0 && perp < rJ;
+        this.jupMoons.push({ id, vec: v });
+        const wv = this.eqToWorld(v);
+        pp.setXYZ(slot, wv.x, wv.y, wv.z); pm.setX(slot, this.showPlanets && !hidden ? m0 + 5 * Math.log10(jup.distAU / 4.2) : 99); pc.setXYZ(slot, 1, 0.95, 0.88);
+        slot++;
+      }
+    }
+    for (; slot < 12; slot++) pm.setX(slot, 99);
     pp.needsUpdate = pm.needsUpdate = pc.needsUpdate = true;
   }
 
   private placeDisc(m: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>, eq: V3, diamArcsec: number, sunEq: V3, id: string, snap: Snapshot) {
-    const w = this.eqToWorld(eq);
+    const w = this.eqToApp(eq);
     const r = 0.5;
     const angR = diamArcsec / 3600 * D2R;
-    const pxPerRad = this.size.h / (this.camera.fov * D2R);
+    const pxPerRad = this.size.h / (this.view.fov * D2R);
     const px = angR * pxPerRad;
     const isMoon = id === 'Moon';
     m.visible = (isMoon || this.showPlanets) && (isMoon ? px > 1.2 : px > 3) && w.y > -0.02;
     if (!m.visible) return;
     m.position.copy(w).multiplyScalar(r);
-    const s = 2 * Math.tan(angR / 2) * r * (isMoon ? 1 : 1);
+    const s = 2 * Math.tan(angR / 2) * r * m.material.uniforms.uQuad.value;
     m.scale.setScalar(s);
     m.quaternion.copy(this.camera.quaternion);
     const u = m.material.uniforms;
     const view = this.camera.matrixWorldInverse;
-    const sunW = this.eqToWorld(sunEq).sub(w.clone().multiplyScalar(isMoon ? 0.0026 : 0)).normalize();
+    // direction to the Sun as seen from the body: Sun position minus body position (AU)
+    const body = [snap.moon, ...snap.planets].find((b) => b.id === id);
+    const sd = snap.sun.distAU, bd = body ? body.distAU : 0;
+    const sunFromBody: V3 = [sunEq[0] * sd - eq[0] * bd, sunEq[1] * sd - eq[1] * bd, sunEq[2] * sd - eq[2] * bd];
+    const sunW = this.eqToWorld(sunFromBody).normalize();
     u.uSunV.value.copy(sunW).transformDirection(view);
     // body north pole (J2000) → view
     let north: V3 = [0, 0, 1];
     try { const ax = A.RotationAxis(id as A.Body, new Date(snap.t)); north = [ax.north.x, ax.north.y, ax.north.z]; } catch { /* default */ }
     u.uNorthV.value.copy(this.eqToWorld(north)).transformDirection(view);
     u.uToCamV.value.copy(w).negate().transformDirection(view).normalize();
+    u.uOcc.value = clamp((-snap.sun.alt - 2) / 6, 0, 1);
     u.uEarthshine.value = isMoon ? 0.012 * (1 - snap.moon.phase) : 0;
     u.uGain.value = isMoon ? 3.2 : 2.6;
     u.uAlpha.value = clamp((px - (isMoon ? 1.2 : 3)) / 3, 0, 1) * clamp((w.y + 0.02) / 0.03, 0, 1);
@@ -287,6 +388,13 @@ export class SkyView {
       u.uTwinkle.value = this.view.fov > 20 ? 0.35 : 0.12;
     }
     this.planetPts.material.uniforms.uBright.value = 1.15;
+    if (this.dso) {
+      const du = this.dso.material.uniforms;
+      this.dso.visible = this.showDSO;
+      du.uPxPerDeg.value = this.pxPerDeg(); du.uGround.value = au.uGround.value; du.uClouds.value = au.uClouds.value;
+      // a touch more contrast as the field narrows, as through binoculars or a telescope
+      du.uGain.value = 1.6 * (1 + 0.5 * clamp(Math.log10(60 / this.view.fov), 0, 2.5));
+    }
     if (this.stars && this.starMag) {
       // stars are sorted by magnitude: draw only what can show
       const mags = this.starMag; let lo = 0, hi = mags.length;
@@ -297,7 +405,7 @@ export class SkyView {
     if (this.lines) {
       this.lines.visible = this.showConst;
       const day = clamp((au.uSunAlt.value + 8) / 10, 0, 1);
-      this.lines.material.uniforms.uAlpha.value = 0.32 * (1 - day * 0.8);
+      this.lines.material.uniforms.uAlpha.value = 0.2 * (1 - day);
     }
     this.grid.visible = this.showGrid;
     for (const m of [this.moon, ...this.planetDisc.values()]) if (m.visible) m.quaternion.copy(cam.quaternion);
@@ -306,9 +414,10 @@ export class SkyView {
 
   /** project an equatorial direction to CSS pixels; null if behind */
   project(eq: V3): { x: number; y: number; z: number } | null {
-    const w = this.eqToWorld(eq).project(this.camera);
+    const a = this.eqToApp(eq);
+    const w = a.clone().project(this.camera);
     if (w.z > 1 || w.z < -1) return null;
-    const v = this.eqToWorld(eq).applyMatrix4(this.camera.matrixWorldInverse);
+    const v = a.applyMatrix4(this.camera.matrixWorldInverse);
     if (v.z > 0) return null;
     return { x: (w.x + 1) / 2 * this.size.w, y: (1 - w.y) / 2 * this.size.h, z: w.z };
   }

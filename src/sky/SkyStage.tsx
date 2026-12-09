@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { effect } from '@preact/signals';
 import { SkyView, Marker } from './SkyView';
 import { snapshotAt, ranked, starData, starNames, dsoList } from '../astro/session';
-import { layers, selected, site, simTime, skyAim, weather, view as appView, hovered } from '../state';
+import { layers, selected, site, simTime, skyAim, weather, view as appView, hovered, lpGrid } from '../state';
 import { hourAt } from '../data/weather';
 import { loadConstellations, type Constellation, DSO_TYPE_NAMES } from '../data/catalog';
 import { D2R, R2D, clamp, radec2vec, V3 } from '../astro/math';
@@ -21,6 +21,7 @@ export function SkyStage() {
     let consts: Record<string, Constellation> | null = null;
     loadConstellations().then((c) => { consts = c; sky.setConstellations(c); });
     const offStars = effect(() => { if (starData.value && !sky.stars) sky.setStars(starData.value); });
+    const offDSO = effect(() => sky.setDSO(dsoList.value));
     const ctx = ov.current!.getContext('2d')!;
     let W = 1, H = 1, dpr = 1;
     const resize = () => {
@@ -42,7 +43,15 @@ export function SkyStage() {
     let markers: Marker[] = [];
     let raf = 0, lastSnapT = -1, snap = snapshotAt(simTime.value.getTime());
     const gradeByKey = new Map<string, number>();
-    const offRank = effect(() => { gradeByKey.clear(); for (const r of ranked.value) gradeByKey.set(r.t.key, r.v.grade); });
+    const top = new Set<string>();
+    const offRank = effect(() => {
+      gradeByKey.clear(); top.clear();
+      for (const r of ranked.value) {
+        gradeByKey.set(r.t.key, r.v.grade);
+        // only the night's best few get a marker at wide angles: the sky stays the sky
+        if (r.t.kind === 'dso' && r.v.grade >= 3 && top.size < 10) top.add(r.t.key);
+      }
+    });
 
     const frame = () => {
       raf = requestAnimationFrame(frame);
@@ -51,10 +60,11 @@ export function SkyStage() {
       if (Math.abs(t - lastSnapT) >= 1000 || snap.site !== site.value) { snap = snapshotAt(t, site.value); lastSnapT = t; }
       const L = layers.value;
       sky.showConst = L.constellations; sky.showGrid = L.grid; sky.showMW = L.milkyway; sky.showClouds = L.clouds; sky.showGround = L.ground; sky.showAtmos = L.atmosphere; sky.showPlanets = L.planets;
+      sky.setLightDomes(lpGrid.value, site.value);
       const h = hourAt(weather.value, t);
       sky.update(snap, site.value, h ? h.cloud / 100 : 0, h ? h.wind : 8);
       sky.render();
-      markers = drawOverlay(ctx, sky, W, H, dpr, snap, consts, gradeByKey);
+      markers = drawOverlay(ctx, sky, W, H, dpr, snap, consts, gradeByKey, top);
     };
     raf = requestAnimationFrame(frame);
 
@@ -133,7 +143,7 @@ export function SkyStage() {
       sky.target = null;
     };
     window.addEventListener('keydown', onKey);
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); offStars(); offAim(); offRank(); window.removeEventListener('keydown', onKey); sky.dispose(); };
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); offStars(); offDSO(); offAim(); offRank(); window.removeEventListener('keydown', onKey); sky.dispose(); };
   }, []);
 
   return (
@@ -168,7 +178,7 @@ function nearestStar(sky: SkyView, x: number, y: number): string | null {
 }
 
 let named: { i: number; label: string; m: number }[] | null = null;
-function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: number, dpr: number, snap: ReturnType<typeof snapshotAt>, consts: Record<string, Constellation> | null, grades: Map<string, number>): Marker[] {
+function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: number, dpr: number, snap: ReturnType<typeof snapshotAt>, consts: Record<string, Constellation> | null, grades: Map<string, number>, top: Set<string>): Marker[] {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
   const L = layers.value;
@@ -200,7 +210,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: 
   ctx.textAlign = 'left';
 
   // constellation names
-  if (L.labels && L.constellations && consts && fov > 12) {
+  if (L.labels && L.constellations && consts && fov > 12 && day < 0.6) {
     ctx.textAlign = 'center';
     for (const k in consts) {
       const c = consts[k];
@@ -209,7 +219,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: 
       const p = sky.project(v); if (!p || p.x < 0 || p.x > W || p.y < 0 || p.y > H) continue;
       const h = altaz(snap.M, v); if (h.alt < 2) continue;
       ctx.font = 'italic 400 15px Instrument Serif, serif';
-      ctx.fillStyle = `rgba(183,178,255,${0.42 * (1 - day * 0.7)})`;
+      ctx.fillStyle = `rgba(183,178,255,${0.3 * (1 - day)})`;
       ctx.fillText(c.n, p.x, p.y);
     }
     ctx.textAlign = 'left';
@@ -219,10 +229,13 @@ function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: 
   const dl = fov > 60 ? 6.5 : fov > 30 ? 8.5 : fov > 12 ? 10.5 : fov > 4 ? 12.5 : 15;
   if (L.dso) {
     const ppd = sky.pxPerDeg();
+    const wide = fov > 20;
     for (const d of dsoList.value) {
       const isM = !!d.m;
-      if (!(isM || (d.v ?? 20) < dl)) continue;
-      if (fov > 60 && !isM && (d.v ?? 20) > 6) continue;
+      const key0 = `dso:${d.id}`;
+      const pinned = key0 === sel || key0 === hov;
+      // wide views: only the best few targets and whatever is selected; zoomed in: everything bright enough
+      if (!pinned && (day > 0.5 || (wide ? !top.has(key0) : !(isM || (d.v ?? 20) < dl)))) continue;
       const v = radec2vec(d.ra, d.de);
       const p = sky.project(v); if (!p || p.x < -40 || p.x > W + 40 || p.y < -40 || p.y > H + 40) continue;
       const h = altaz(snap.M, v); if (h.alt < -0.5) continue;
@@ -231,7 +244,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: 
       const col = GRADE_COL[g];
       const a = (d.a || 1) / 60 * ppd / 2, b = (d.b || d.a || 1) / 60 * ppd / 2;
       const r = Math.max(4.5, Math.min(a, 400));
-      ctx.strokeStyle = col; ctx.globalAlpha = key === sel || key === hov ? 1 : 0.38 + 0.12 * g; ctx.lineWidth = 1;
+      ctx.strokeStyle = col; ctx.globalAlpha = pinned ? 1 : wide ? 0.55 : 0.3 + 0.08 * g; ctx.lineWidth = 1;
       ctx.beginPath();
       if (a > 6) {
         // true size & orientation
@@ -242,7 +255,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: 
       } else drawSymbol(ctx, d.t, p.x, p.y, 4.5);
       ctx.stroke(); ctx.globalAlpha = 1;
       out.push({ key, x: p.x, y: p.y, r, label: d.m ? `M${d.m}` : d.id, kind: 'dso', grade: g, pri: isM ? 2 : 1 });
-      if (L.labels && (isM || fov < 30)) label(d.m ? `M${d.m}` : d.id, p.x + Math.min(r, 60) * 0.72 + 4, p.y - Math.min(r, 60) * 0.72, '500 10.5px Outfit Variable, sans-serif', col);
+      if (L.labels && (wide || isM || fov < 6)) label(wide && d.n ? d.n : d.m ? `M${d.m}` : d.id, p.x + Math.min(r, 60) * 0.72 + 4, p.y - Math.min(r, 60) * 0.72, '500 10.5px Outfit Variable, sans-serif', col);
     }
   }
 
@@ -250,7 +263,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: 
   if (!named && starNames.value.length) named = starNames.value.filter((s) => s.n).map((s) => ({ i: s.i, label: s.n!, m: s.m }));
   const sd = starData.value;
   if (L.labels && named && sd) {
-    const sl = fov > 80 ? 1.6 : fov > 40 ? 2.6 : fov > 15 ? 4 : 6.5;
+    const sl = day > 0.6 ? -2 : fov > 80 ? 1.0 : fov > 40 ? 1.8 : fov > 15 ? 3.2 : 5.5;
     for (const s of named) {
       if (s.m > sl) continue;
       const v: V3 = [sd.dir[s.i * 3], sd.dir[s.i * 3 + 1], sd.dir[s.i * 3 + 2]];
@@ -258,7 +271,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: 
       const h = altaz(snap.M, v); if (h.alt < 1) continue;
       if (s.m > sky.zoomLimit()) continue;
       out.push({ key: `star:${s.i}`, x: p.x, y: p.y, r: 5, label: s.label, kind: 'star', pri: 1 });
-      label(s.label, p.x + 7, p.y - 7, '400 11px Outfit Variable, sans-serif', `rgba(244,242,255,${0.7 - day * 0.4})`);
+      label(s.label, p.x + 7, p.y - 7, '400 11px Outfit Variable, sans-serif', `rgba(244,242,255,${0.55 - day * 0.4})`);
     }
   }
 

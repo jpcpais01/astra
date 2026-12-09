@@ -25,6 +25,8 @@ export const gearOpen = signal(false);
 export const chatOpen = signal(false);
 export const creditsOpen = signal(false);
 export const redLight = signal(false);
+/** hide the side panels so only the sky remains */
+export const focusMode = signal(false);
 export const lowFx = signal(load('fx', { low: false }).low);
 
 export interface Layers { constellations: boolean; labels: boolean; dso: boolean; grid: boolean; milkyway: boolean; clouds: boolean; ground: boolean; atmosphere: boolean; planets: boolean }

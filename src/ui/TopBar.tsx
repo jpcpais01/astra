@@ -1,7 +1,6 @@
 import { I } from './icons';
-import { view, site, simTime, live, sitePicker, gearOpen, gear, redLight, creditsOpen, goLive } from '../state';
+import { view, site, sitePicker, gearOpen, gear, redLight, creditsOpen, focusMode } from '../state';
 import { conditionsSummary } from '../astro/session';
-import { fTime, fDate } from './fmt';
 import { gearSummary } from '../astro/gear';
 import { AstroOrb } from '../agent/AstroChat';
 
@@ -23,11 +22,7 @@ export function TopBar() {
         {view.value === 'sky' && <>
           <span class="vsep" />
           <button class="btn ctx" onClick={() => (sitePicker.value = true)} title="Observing site">
-            <I.pin /><span class="ctx-main">{s.name}</span><span class={`bortle b${c.bortle}`}>Bortle {c.bortle}</span>
-          </button>
-          <button class="btn ctx" onClick={() => document.getElementById('timeline-date')?.focus()} title="Date and time at the site">
-            <I.clock /><span class="ctx-main num">{fDate(simTime.value, s)} · {fTime(simTime.value, s)}</span>
-            {live.value ? <span class="live-dot">Live</span> : <span class="chip-mini" onClick={(e) => { e.stopPropagation(); goLive(); }}>Now</span>}
+            <I.pin /><span class="ctx-main">{s.name}</span><span class={`bdot b${c.bortle}`} title={`Bortle ${c.bortle}`} />
           </button>
           <button class="btn ctx" onClick={() => (gearOpen.value = true)} title="Your gear">
             {g.mode === 'imaging' ? <I.camera /> : <I.scope />}<span class="ctx-main">{gearSummary(g)}</span>
@@ -36,6 +31,7 @@ export function TopBar() {
       </nav>
       <AstroOrb />
       <div class="glass pill tools hi" onPointerMove={glassTrack}>
+        {view.value === 'sky' && <button class={`btn icon${focusMode.value ? ' on' : ''}`} title="Focus on the sky (H)" onClick={() => (focusMode.value = !focusMode.value)}>{focusMode.value ? <I.focusOff /> : <I.focus />}</button>}
         <button class={`btn icon${redLight.value ? ' on' : ''}`} title="Night vision (red light)" onClick={() => (redLight.value = !redLight.value)}><I.red /></button>
         <button class="btn icon" title="Data sources and credits" onClick={() => (creditsOpen.value = true)}><I.info /></button>
       </div>

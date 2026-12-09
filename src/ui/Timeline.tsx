@@ -77,12 +77,10 @@ export function Timeline() {
         <span class="vsep" />
         <button class={`btn sm${live.value ? ' on' : ''}`} onClick={goLive}><I.live /> Now</button>
         <button class={`btn sm icon${playing ? ' on' : ''}`} title={playing ? 'Pause' : 'Play time'} onClick={() => { if (playing) timeRate.value = 0; else { live.value = false; timeRate.value = timeRate.peek() || 600; } }}>{playing ? <I.pause /> : <I.play />}</button>
-        <div class="seg small">
-          {RATES.map((r) => <button class={playing && timeRate.value === r ? 'on' : ''} onClick={() => { live.value = false; timeRate.value = r; }}>{r === 60 ? '1m/s' : r === 600 ? '10m/s' : '1h/s'}</button>)}
-        </div>
-        <div class="tl-legend">
-          <span><i class="lg-dark" />Darkness</span><span><i class="lg-cloud" />Clouds</span><span><i class="lg-moon" />Moon up</span>{sel && <span class="lg-sel"><i class="lg-alt" />{sel.name}</span>}
-        </div>
+        {playing && <div class="seg small rise" title="Playback speed">
+          {RATES.map((r) => <button class={timeRate.value === r ? 'on' : ''} onClick={() => { live.value = false; timeRate.value = r; }}>{r === 60 ? '1 min/s' : r === 600 ? '10 min/s' : '1 h/s'}</button>)}
+        </div>}
+        <span class="tl-hint">{sel ? <><i class="lg-alt" />{sel.name} altitude</> : <>Drag to move through the night</>}</span>
         <LayersMenu />
       </div>
       <div class="tl-track" ref={bar} onPointerDown={onDown}>

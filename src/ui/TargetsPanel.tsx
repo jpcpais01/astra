@@ -5,7 +5,7 @@ import { norm, DSO_TYPE_NAMES } from '../data/catalog';
 import { fTime } from './fmt';
 import { I } from './icons';
 import { glassTrack } from './TopBar';
-import { azName, fmtSize } from '../astro/math';
+import { azName } from '../astro/math';
 
 const FILTERS: [TargetFilter, string][] = [['all', 'All'], ['planets', 'Planets'], ['galaxies', 'Galaxies'], ['nebulae', 'Nebulae'], ['clusters', 'Clusters'], ['stars', 'Stars']];
 const match = (r: Ranked, f: TargetFilter) => {
@@ -30,7 +30,8 @@ function useThrottled<T>(get: () => T, ms = 250): T {
 
 export function TargetsPanel() {
   const [open, setOpen] = useState(true);
-  const [limit, setLimit] = useState(40);
+  const [limit, setLimit] = useState(12);
+  const [showFilters, setShowFilters] = useState(false);
   const list = useThrottled(() => ranked.value);
   const f = targetFilter.value, q = norm(targetQuery.value);
   const s = site.value;
@@ -40,30 +41,35 @@ export function TargetsPanel() {
       l = l.filter((r) => norm(`${r.t.name} ${r.t.sub} ${r.t.messier ? 'm' + r.t.messier : ''} ${r.t.ngc || ''} ${DSO_TYPE_NAMES[r.t.type] || ''}`).includes(q));
       l.sort((a, b) => (norm(a.t.name).startsWith(q) ? 0 : 1) - (norm(b.t.name).startsWith(q) ? 0 : 1) || b.v.score - a.v.score);
     } else {
-      l = l.filter((r) => r.v.grade > 0 || (r.best && r.best.v.grade >= 3));
+      // what's good right now first, then what will be good later tonight
+      const now = l.filter((r) => r.v.grade >= 2);
+      const later = l.filter((r) => r.v.grade < 2 && r.best && r.best.v.grade >= 3).sort((a, b) => b.best!.v.score - a.best!.v.score);
+      l = [...now, ...later];
     }
     return l;
   }, [list, f, q]);
-  const visibleNow = list.filter((r) => r.v.grade >= 2).length;
   const g = gear.value;
+  const filtersOn = showFilters || f !== 'all';
   return (
     <aside class={`panel right glass hi${open ? '' : ' collapsed'}`} onPointerMove={glassTrack}>
-      <button class="panel-head" onClick={() => setOpen(!open)}>
-        <span class="caps">Targets · {g.mode === 'imaging' ? 'imaging' : 'visual'}</span>
-        <span class="count"><b class="num">{visibleNow}</b> well placed now</span>
+      <button class="panel-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span class="caps" title={g.mode === 'imaging' ? 'Ranked for your camera' : 'Ranked for your telescope'}>Best tonight</span>
         <span class="chev"><I.chevD /></span>
       </button>
       {open && <>
         <div class="search">
           <I.search />
-          <input class="bare" placeholder="Search M31, Orion, Jupiter, NGC 7000…" value={targetQuery.value} onInput={(e) => (targetQuery.value = (e.target as HTMLInputElement).value)} />
-          {targetQuery.value && <button class="btn sm icon" onClick={() => (targetQuery.value = '')}><I.close /></button>}
+          <input class="bare" placeholder="Find M31, Jupiter, Orion…" value={targetQuery.value} onInput={(e) => { targetQuery.value = (e.target as HTMLInputElement).value; setLimit(12); }} />
+          {targetQuery.value
+            ? <button class="btn sm icon" title="Clear" onClick={() => (targetQuery.value = '')}><I.close /></button>
+            : <button class={`btn sm icon${filtersOn ? ' on' : ''}`} title="Filter by type" aria-expanded={filtersOn} onClick={() => { if (filtersOn) { setShowFilters(false); targetFilter.value = 'all'; } else setShowFilters(true); }}><I.layers /></button>}
         </div>
-        <div class="filters">
-          {FILTERS.map(([k, l]) => <button class={`chip${f === k ? ' on' : ''}`} onClick={() => { targetFilter.value = k; setLimit(40); }}>{l}</button>)}
-        </div>
-        <div class="tlist" onScroll={(e) => { const el = e.currentTarget as HTMLElement; if (el.scrollTop + el.clientHeight > el.scrollHeight - 200) setLimit((x) => Math.min(x + 40, items.length)); }}>
+        {filtersOn && <div class="filters rise">
+          {FILTERS.map(([k, l]) => <button class={`chip${f === k ? ' on' : ''}`} onClick={() => { targetFilter.value = k; setLimit(12); }}>{l}</button>)}
+        </div>}
+        <div class="tlist">
           {items.slice(0, limit).map((r, i) => <Row r={r} i={i} key={r.t.key} siteTz={s} />)}
+          {items.length > limit && <button class="more-toggle center" onClick={() => setLimit((x) => x + 24)}>Show more <span class="muted">({items.length - limit})</span></button>}
           {!items.length && <div class="empty">{q ? 'Nothing matches that search.' : 'Nothing worth observing right now. Try a later time, or another night with fewer clouds.'}</div>}
         </div>
       </>}
@@ -74,21 +80,21 @@ export function TargetsPanel() {
 function Row({ r, i, siteTz }: { r: Ranked; i: number; siteTz: any }) {
   const sel = selected.value === r.t.key;
   const g = r.v.grade;
-  const typeName = r.t.kind === 'planet' ? 'Planet' : r.t.kind === 'moon' ? 'Moon' : r.t.kind === 'star' ? 'Star' : DSO_TYPE_NAMES[r.t.type] || 'Object';
+  const typeName = r.t.kind === 'planet' ? 'Planet' : r.t.kind === 'moon' ? `${r.t.sub}` : r.t.kind === 'star' ? 'Star' : DSO_TYPE_NAMES[r.t.type] || 'Object';
+  const later = g < 2 && r.best && r.best.v.grade >= 2;
+  const where = r.alt > 0 ? `${r.alt.toFixed(0)}° ${azName(r.az)}` : '';
   return (
-    <button class={`trow${sel ? ' sel' : ''}`} style={{ animationDelay: `${Math.min(i, 12) * 22}ms` }}
+    <button class={`trow${sel ? ' sel' : ''}`} style={{ animationDelay: `${Math.min(i, 12) * 18}ms` }}
       onMouseEnter={() => (hovered.value = r.t.key)} onMouseLeave={() => (hovered.value = null)}
       onClick={() => { selected.value = r.t.key; if (r.alt > -5) skyAim.value = { ra: r.t.ra, dec: r.t.dec, fov: aimFov(r), n: Date.now() }; }}>
-      <TypeGlyph type={r.t.kind === 'dso' ? r.t.type : r.t.kind} grade={g} />
+      <TypeGlyph type={r.t.kind === 'dso' ? r.t.type : r.t.kind} grade={later ? r.best!.v.grade : g} />
       <div class="tmain">
         <div class="tname"><span class="serif">{r.t.name}</span>{r.t.messier && r.t.name !== `M${r.t.messier}` && <span class="tag">M{r.t.messier}</span>}</div>
-        <div class="tsub">{typeName}{r.t.mag != null ? ` · ${r.t.mag.toFixed(1)} mag` : ''}{r.t.a ? ` · ${fmtSize(r.t.a)}` : ''}</div>
-        <div class="twhy">{r.alt > 0 ? `${r.alt.toFixed(0)}° ${azName(r.az)} now` : 'Below horizon'}{r.best && r.best.alt > 0 ? ` · best ${fTime(r.best.time, siteTz)}` : ''}</div>
+        <div class="tsub">{typeName}{r.t.mag != null && r.t.kind !== 'moon' ? ` · ${r.t.mag.toFixed(1)} mag` : ''}{where ? ` · ${where}` : ''}</div>
       </div>
-      <div class={`grade g${g}`}>
-        <span class="gl">{r.v.label}</span>
-        <span class="gbar"><i style={{ width: `${r.v.score}%` }} /></span>
-      </div>
+      {later
+        ? <div class={`grade g${r.best!.v.grade} later`}><span class="gl">{r.best!.v.label}</span><span class="gt2 num">at {fTime(r.best!.time, siteTz)}</span></div>
+        : <div class={`grade g${g}`}><span class="gl">{r.v.label}</span>{r.alt > 0 && r.best && r.best.v.score > r.v.score + 8 ? <span class="gt2 num">best {fTime(r.best.time, siteTz)}</span> : null}</div>}
     </button>
   );
 }
