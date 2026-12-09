@@ -288,9 +288,9 @@ export class Cosmos {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('aAbs', new THREE.BufferAttribute(abs, 1));
     g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
-    const mat = new THREE.ShaderMaterial({ vertexShader: S.STAR_VERT.replace('void main() {', 'uniform vec4 uHide;\nvoid main() {').replace('if (b < 0.004', 'if (length(w.xyz - uHide.xyz) < uHide.w || b < 0.004'),
+    const mat = new THREE.ShaderMaterial({ vertexShader: S.STAR_VERT.replace('void main() {', 'uniform float uHideId;\nvoid main() {').replace('if (b < 0.006', 'if (abs(float(gl_VertexID) - uHideId) < 0.5 || b < 0.006'),
       fragmentShader: S.STAR_FRAG, depthTest: false, depthWrite: false, transparent: true, blending: THREE.AdditiveBlending,
-      uniforms: { uPxPerRad: { value: 1000 }, uMagRef: { value: 1.0 }, uDpr: { value: 1 }, uFade: { value: 1 }, uSkip: { value: 0.0015 }, uHide: { value: new THREE.Vector4(0, 0, 0, -1) } } });
+      uniforms: { uPxPerRad: { value: 1000 }, uMagRef: { value: 1.0 }, uDpr: { value: 1 }, uFade: { value: 1 }, uSkip: { value: 0.0015 }, uHideId: { value: -1 } } });
     this.stars = new THREE.Points(g, mat);
     this.stars.frustumCulled = false; this.stars.renderOrder = 10;
     this.pcScene.add(this.stars);
@@ -629,8 +629,8 @@ export class Cosmos {
       u.uFade.value = 1 - smooth(1500, 7000, dSun);
       // zoomed-in field of view shows fainter stars, like a telescope
       u.uMagRef.value = 0.6 + 2.2 * Math.log10(50 / this.fov);
-      if (this.starMesh) { const sw = this.starMesh.w; u.uHide.value.set(sw[0] / PC_KM - camPcW[0], sw[1] / PC_KM - camPcW[1], sw[2] / PC_KM - camPcW[2], 1e-6); }
-      else u.uHide.value.w = -1;
+      // the star you flew to is drawn by its own glow and disc (precise at any range), not by the catalogue point
+      u.uHideId.value = this.starMesh ? this.starMesh.i : -1;
     }
     for (const n of this.nebulae) {
       const m = n.mesh; m.position.set(n.w[0] - camPcW[0], n.w[1] - camPcW[1], n.w[2] - camPcW[2]);
@@ -820,7 +820,7 @@ export class Cosmos {
         .replace('vec3 p = N * 9.0;', 'vec3 p = N * 3.2;').replace('(1.0 - 0.8 * spots)', '(1.0 - 0.12 * spots)'),
         uniforms: { uNoise: { value: noise3D() }, uTime: { value: 0 }, uI: { value: 0.75 }, uTint: { value: new THREE.Vector3(...lin) } } });
       const mesh = new THREE.Mesh(this.sphere, mat); mesh.matrixAutoUpdate = false;
-      const gm = new THREE.ShaderMaterial({ vertexShader: S.GLOW_VERT, fragmentShader: S.GLOW_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      const gm = new THREE.ShaderMaterial({ vertexShader: S.GLOW_VERT, fragmentShader: S.GLOW_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
         uniforms: { uRes: { value: new THREE.Vector2(1, 1) }, uSizePx: { value: 400 }, uColor: { value: new THREE.Vector3(...c) }, uCore: { value: 400 }, uRays: { value: 0.12 }, uRot: { value: 0.5 } } });
       const glow = new THREE.Mesh(this.quad, gm); glow.frustumCulled = false; glow.renderOrder = 5;
       this.kmScene.add(mesh, glow);
@@ -834,9 +834,23 @@ export class Cosmos {
     const px = R / d * pxPerRad;
     const gu = sm.glow.material.uniforms;
     gu.uRes.value.set(this.size.w * this.dpr, this.size.h * this.dpr);
-    gu.uSizePx.value = clamp(px * 3.6, 8, 3000) * this.dpr;
+    // photometry identical to the catalogue point, so brightness never jumps or drops as you close in:
+    // the point's size and energy from its apparent magnitude, handing over to the resolved disc's glow
+    const abs = (this.stars?.geometry.getAttribute('aAbs') as THREE.BufferAttribute | undefined)?.getX(sm.i) ?? 0;
+    const magRef = this.stars?.material.uniforms.uMagRef.value ?? 1;
+    const dPc = Math.max(d / PC_KM, 1e-12);
+    const b = Math.pow(10, -0.4 * (abs + 5 * Math.log10(dPc) - 5 - magRef));
+    const ptSize = clamp(2.1 * this.dpr * (1 + 0.55 * Math.log(Math.max(b, 1))), 2.1 * this.dpr, 30 * this.dpr);
+    const energy = Math.min(b * 10 * this.dpr * this.dpr / (ptSize * ptSize * 0.35), 60);
+    const resolved = smooth(1.5, 8, px);
+    // glow size is a radius, the point's size a diameter; the core keeps the point's width in pixels
+    const size = Math.max(ptSize / 2, clamp(px * 3.6, 8, 3000) * this.dpr);
+    gu.uSizePx.value = size;
+    gu.uCore.value = 7 * (size / (ptSize / 2)) ** 2;
     const near = smooth(R * 4000, R * 20, d);
-    gu.uColor.value.copy(new THREE.Vector3(...bvToRgb(this.starCI?.[sm.i] ?? 0.6))).multiplyScalar(0.08 + 0.14 * near);
+    // the star's own light fades out only as its disc grows large enough to carry it
+    const k = (0.08 + 0.14 * near) * resolved + (energy / 4) * (1 - smooth(2, 40, px));
+    gu.uColor.value.copy(new THREE.Vector3(...bvToRgb(this.starCI?.[sm.i] ?? 0.6))).multiplyScalar(k);
     sm.mesh.visible = px > 0.3;
   }
 
