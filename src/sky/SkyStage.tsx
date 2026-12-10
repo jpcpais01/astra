@@ -9,7 +9,7 @@ import { D2R, R2D, clamp, radec2vec, V3 } from '../astro/math';
 import { altaz } from '../astro/ephem';
 import { dsoGlows } from './dso';
 
-const GRADE_COL = ['#6e6a96', '#ff9f9f', '#ffd79a', '#b7b2ff', '#8ee6f0', '#9ff0c6'];
+const GRADE_COL = ['#6e6a96', '#ff9f9f', '#ffd79a', '#a9c4ff', '#8ee6f0', '#9ff0c6'];
 
 export function SkyStage() {
   const wrap = useRef<HTMLDivElement>(null);
@@ -222,7 +222,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: 
       const p = sky.project(v); if (!p || p.x < 0 || p.x > W || p.y < 0 || p.y > H) continue;
       const h = altaz(snap.M, v); if (h.alt < 2) continue;
       ctx.font = 'italic 400 15px Instrument Serif, serif';
-      ctx.fillStyle = `rgba(183,178,255,${0.3 * (1 - day)})`;
+      ctx.fillStyle = `rgba(200,200,210,${0.3 * (1 - day)})`;
       ctx.fillText(c.n, p.x, p.y);
     }
     ctx.textAlign = 'left';
@@ -312,8 +312,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: 
       ctx.beginPath(); ctx.arc(p.x, p.y, rr, a0 - 0.32, a0 + 0.32); ctx.stroke();
     }
     if (strong) {
-      ctx.strokeStyle = 'rgba(255,60,120,.35)'; ctx.beginPath(); ctx.arc(p.x - 1, p.y, rr + g, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = 'rgba(40,190,255,.35)'; ctx.beginPath(); ctx.arc(p.x + 1, p.y, rr + g, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.18)'; ctx.beginPath(); ctx.arc(p.x, p.y, rr + g, 0, Math.PI * 2); ctx.stroke();
       if (name) label(name, p.x + rr + 10, p.y + rr * 0.2, '500 12.5px Outfit Variable, sans-serif', '#fff', true);
     }
     ctx.restore();

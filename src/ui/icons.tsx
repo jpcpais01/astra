@@ -60,7 +60,7 @@ export function MoonGlyph({ phaseDeg, size = 22 }: { phaseDeg: number; size?: nu
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
       <circle cx="12" cy="12" r="10" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.22)" stroke-width=".6" />
       {k > 0.01 && <path d={d} fill="url(#mg)" />}
-      <defs><radialGradient id="mg" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#fffaf0" /><stop offset="1" stop-color="#c9bcff" /></radialGradient></defs>
+      <defs><radialGradient id="mg" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#fffaf0" /><stop offset="1" stop-color="#d6d6de" /></radialGradient></defs>
     </svg>
   );
 }

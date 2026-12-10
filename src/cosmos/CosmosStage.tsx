@@ -7,7 +7,7 @@ import { cosmosInfo, cosmosLabels, cosmosOrbits, setEngine } from './state';
 import { clamp } from '../astro/math';
 
 const KIND_COL: Record<string, string> = {
-  planet: '#f4f2ff', dwarf: '#d9cdb8', moon: '#b9b6d8', star: '#ffe7c4', nebula: '#ffb0c4', cluster: '#ffd79a', galaxy: '#b7b2ff', view: '#8ee6f0', home: '#9ff0c6',
+  planet: '#f4f2ff', dwarf: '#d9cdb8', moon: '#b9b6d8', star: '#ffe7c4', nebula: '#ffb0c4', cluster: '#ffd79a', galaxy: '#a9c4ff', view: '#8ee6f0', home: '#9ff0c6',
 };
 
 export function CosmosStage() {

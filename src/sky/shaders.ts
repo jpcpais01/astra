@@ -153,8 +153,6 @@ void main(){
   if (uAtmos < 0.5) L = vec3(uNatNL) * (alt < 0. ? 0.3 : 1.) * vec3(0.5, 0.55, 0.8);
 
   vec3 col = tonemap(L);
-  // a whisper of blue in deep night so black never looks dead
-  col += vec3(0.0006, 0.0008, 0.0022);
   gl_FragColor = vec4(toSRGB(col), 1.);
 }
 `;

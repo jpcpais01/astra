@@ -43,7 +43,7 @@ export function Logo({ size = 22 }: { size?: number }) {
   return (
     <svg class="logo" viewBox="0 0 32 32" width={size} height={size} aria-hidden="true">
       <defs>
-        <linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" /><stop offset=".55" stop-color="#b7b2ff" /><stop offset="1" stop-color="#ffb0c4" /></linearGradient>
+        <linearGradient id="lg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" /><stop offset=".55" stop-color="#c9c9d2" /><stop offset="1" stop-color="#ffb0c4" /></linearGradient>
       </defs>
       <path d="M16 2.5l2.6 9.4 9.4 2.6-9.4 2.6L16 26.5l-2.6-9.4L4 14.5l9.4-2.6z" fill="url(#lg1)" />
       <circle cx="16" cy="14.5" r="11.5" fill="none" stroke="rgba(255,255,255,.35)" stroke-width=".8" stroke-dasharray="1.5 3" />

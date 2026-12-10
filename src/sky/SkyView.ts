@@ -84,7 +84,7 @@ export class SkyView {
     }
     for (let az = 0; az < 360; az += 15) for (let alt = 0; alt < 88; alt += 2) g.push(...this.dirAltAz(alt, az), ...this.dirAltAz(alt + 2, az));
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(g, 3));
-    this.grid = new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: new THREE.Color(0.35, 0.33, 0.6), transparent: true, opacity: 0.35, depthTest: false }));
+    this.grid = new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: new THREE.Color(0.4, 0.42, 0.5), transparent: true, opacity: 0.35, depthTest: false }));
     this.grid.visible = false; this.grid.frustumCulled = false;
     this.scene.add(this.grid);
 
@@ -182,7 +182,7 @@ export class SkyView {
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     this.lines = new THREE.LineSegments(geo, new THREE.ShaderMaterial({
       vertexShader: LINE_VERT, fragmentShader: LINE_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
-      uniforms: { uColor: { value: new THREE.Color(0.55, 0.52, 0.95) }, uAlpha: { value: 0.35 }, uGround: { value: 1 }, uCloud: { value: 0 }, uCloudTime: { value: 0 }, uWind: { value: new THREE.Vector2() } },
+      uniforms: { uColor: { value: new THREE.Color(0.62, 0.66, 0.78) }, uAlpha: { value: 0.35 }, uGround: { value: 1 }, uCloud: { value: 0 }, uCloudTime: { value: 0 }, uWind: { value: new THREE.Vector2() } },
     }));
     this.lines.matrixAutoUpdate = false; this.lines.frustumCulled = false;
     this.scene.add(this.lines);
@@ -267,8 +267,8 @@ export class SkyView {
     const zen = magToNL(snap.zenith);
     // by day the eye adapts fully to the sky, so the blue never burns out to white
     const dayNL = tw > 90 ? 0 : magToNL(tw);
-    u.uAdapt.value = Math.max(9000 * Math.pow(Math.max(zen, 40) / 60, 0.62), dayNL * 1.35);
-    u.uMWnl.value = 2300;
+    u.uAdapt.value = Math.max(12500 * Math.pow(Math.max(zen, 40) / 60, 0.62), dayNL * 1.35);
+    u.uMWnl.value = 3000;
     u.uCloud.value = this.showClouds ? cloudCover : 0;
     const w = Math.max(2, windKmh) * 0.00035;
     u.uWind.value.set(w * 0.8, w * 0.35);

@@ -166,7 +166,7 @@ function AltChart({ t, nStart }: { t: { ra: number; dec: number; kind: string };
       <line x1="0" x2={W} y1={y0} y2={y0} stroke="rgba(255,255,255,.18)" />
       <line x1="0" x2={W} y1={H - 40 / 100 * H} y2={H - 40 / 100 * H} stroke="rgba(255,255,255,.06)" stroke-dasharray="2 4" />
       <polyline points={pts.join(' ')} fill="none" stroke="url(#ag)" stroke-width="1.6" />
-      <defs><linearGradient id="ag" x1="0" x2="1"><stop offset="0" stop-color="#ffb0c4" /><stop offset=".5" stop-color="#b7b2ff" /><stop offset="1" stop-color="#8ee6f0" /></linearGradient></defs>
+      <defs><linearGradient id="ag" x1="0" x2="1"><stop offset="0" stop-color="#ffb0c4" /><stop offset=".5" stop-color="#e6e6ea" /><stop offset="1" stop-color="#8ee6f0" /></linearGradient></defs>
       {now >= 0 && now <= W && <line x1={now} x2={now} y1="0" y2={H} stroke="#fff" stroke-width="1" opacity=".7" />}
       {[0, 6, 12, 18, 24].map((h) => <text x={(h / 24) * W} y={H + 11} font-size="8.5" fill="rgba(195,191,228,.6)" text-anchor={h === 0 ? 'start' : h === 24 ? 'end' : 'middle'} font-family="JetBrains Mono Variable, monospace">{fTime(nStart + h * 3600e3, s)}</text>)}
       <text x="2" y="9" font-size="8.5" fill="rgba(195,191,228,.6)" font-family="Outfit Variable, sans-serif">Altitude tonight</text>

@@ -27,7 +27,7 @@ export function Timeline() {
       const a = A.Horizon(tt, obs, se.ra, se.dec).altitude;
       const me = A.Equator(A.Body.Moon, tt, obs, true, false);
       moon.push({ x: i / 48, up: A.Horizon(tt, obs, me.ra, me.dec).altitude > 0 });
-      const c = a > 0 ? 'rgba(120,150,230,.55)' : a > -6 ? 'rgba(120,110,200,.42)' : a > -12 ? 'rgba(70,60,150,.36)' : a > -18 ? 'rgba(40,34,100,.32)' : 'rgba(10,9,30,.2)';
+      const c = a > 0 ? 'rgba(120,150,210,.42)' : a > -6 ? 'rgba(80,90,120,.34)' : a > -12 ? 'rgba(44,48,64,.32)' : a > -18 ? 'rgba(22,22,28,.3)' : 'rgba(0,0,0,.2)';
       stops.push(`${c} ${((i / 48) * 100).toFixed(1)}%`);
     }
     return { grad: `linear-gradient(90deg, ${stops.join(',')})`, moon };
@@ -89,7 +89,7 @@ export function Timeline() {
           {clouds.map((c) => <i style={{ left: `${c.x * 100}%`, height: `${c.c}%`, opacity: 0.25 + (c.c / 100) * 0.55 }} />)}
         </div>
         <div class="tl-moon">{sky.moon.map((m, i) => i < sky.moon.length - 1 && m.up ? <i style={{ left: `${m.x * 100}%`, width: `${100 / 48}%` }} /> : null)}</div>
-        {curve && <svg class="tl-curve" viewBox="0 0 1000 100" preserveAspectRatio="none"><polyline points={curve} fill="none" stroke="#b7b2ff" stroke-width="1.5" vector-effect="non-scaling-stroke" /></svg>}
+        {curve && <svg class="tl-curve" viewBox="0 0 1000 100" preserveAspectRatio="none"><polyline points={curve} fill="none" stroke="#ffffff" stroke-width="1.5" vector-effect="non-scaling-stroke" /></svg>}
         <div class="tl-ticks">{ticks.map((tt) => <span style={{ left: `${((tt - t0) / (t1 - t0)) * 100}%` }}>{fHour(tt, s)}</span>)}</div>
         <div class="tl-cursor" style={{ left: `${pos * 100}%` }}><span class="num">{fTime(simTime.value, s)}</span></div>
       </div>
