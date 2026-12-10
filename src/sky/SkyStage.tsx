@@ -7,6 +7,7 @@ import { hourAt } from '../data/weather';
 import { loadConstellations, type Constellation, DSO_TYPE_NAMES } from '../data/catalog';
 import { D2R, R2D, clamp, radec2vec, V3 } from '../astro/math';
 import { altaz } from '../astro/ephem';
+import { dsoGlows } from './dso';
 
 const GRADE_COL = ['#6e6a96', '#ff9f9f', '#ffd79a', '#b7b2ff', '#8ee6f0', '#9ff0c6'];
 
@@ -157,7 +158,9 @@ export function SkyStage() {
 function pick(ms: Marker[], x: number, y: number) {
   let best: Marker | null = null, bd = 1e9;
   for (const m of ms) {
-    const d = Math.hypot(m.x - x, m.y - y) - m.r * 0.6;
+    const dist = Math.hypot(m.x - x, m.y - y);
+    // inside an extended object: the smaller and more central one wins; otherwise the nearest within reach
+    const d = m.r > 14 && dist < m.r ? -14 + (dist / m.r) * 10 + Math.log2(m.r) : dist - Math.min(m.r, 14) * 0.6;
     if (d < 14 && d - m.pri * 2 < bd) { bd = d - m.pri * 2; best = m; }
   }
   return best;
@@ -225,25 +228,29 @@ function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: 
     ctx.textAlign = 'left';
   }
 
-  // deep-sky objects
+  // deep-sky objects: everything that glows in the sky can be picked, even without a drawn marker
   const dl = fov > 60 ? 6.5 : fov > 30 ? 8.5 : fov > 12 ? 10.5 : fov > 4 ? 12.5 : 15;
-  if (L.dso) {
+  {
     const ppd = sky.pxPerDeg();
     const wide = fov > 20;
     for (const d of dsoList.value) {
       const isM = !!d.m;
-      const key0 = `dso:${d.id}`;
-      const pinned = key0 === sel || key0 === hov;
+      const key = `dso:${d.id}`;
+      const pinned = key === sel || key === hov;
+      const glows = dsoGlows(d);
+      const a = (d.a || 1) / 60 * ppd / 2, b = (d.b || d.a || 1) / 60 * ppd / 2;
       // wide views: only the best few targets and whatever is selected; zoomed in: everything bright enough
-      if (!pinned && (day > 0.5 || (wide ? !top.has(key0) : !(isM || (d.v ?? 20) < dl)))) continue;
+      const draw = L.dso && (pinned || (day <= 0.5 && (wide ? top.has(key) : (isM || glows || (d.v ?? 20) < dl))));
+      const pickable = draw || (glows && a >= 5) || (!wide && (isM || (d.v ?? 20) < dl));
+      if (!pickable) continue;
       const v = radec2vec(d.ra, d.de);
       const p = sky.project(v); if (!p || p.x < -40 || p.x > W + 40 || p.y < -40 || p.y > H + 40) continue;
       const h = altaz(snap.M, v); if (h.alt < -0.5) continue;
-      const key = `dso:${d.id}`;
       const g = grades.get(key) ?? 0;
       const col = GRADE_COL[g];
-      const a = (d.a || 1) / 60 * ppd / 2, b = (d.b || d.a || 1) / 60 * ppd / 2;
       const r = Math.max(4.5, Math.min(a, 400));
+      out.push({ key, x: p.x, y: p.y, r, label: d.n || (d.m ? `M${d.m}` : d.id), kind: 'dso', grade: g, pri: isM ? 2 : 1 });
+      if (!draw) continue;
       ctx.strokeStyle = col; ctx.globalAlpha = pinned ? 1 : wide ? 0.55 : 0.3 + 0.08 * g; ctx.lineWidth = 1;
       ctx.beginPath();
       if (a > 6) {
@@ -254,8 +261,7 @@ function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: 
         ctx.ellipse(p.x, p.y, Math.max(b, 3), a, rot, 0, Math.PI * 2);
       } else drawSymbol(ctx, d.t, p.x, p.y, 4.5);
       ctx.stroke(); ctx.globalAlpha = 1;
-      out.push({ key, x: p.x, y: p.y, r, label: d.m ? `M${d.m}` : d.id, kind: 'dso', grade: g, pri: isM ? 2 : 1 });
-      if (L.labels && (wide || isM || fov < 6)) label(wide && d.n ? d.n : d.m ? `M${d.m}` : d.id, p.x + Math.min(r, 60) * 0.72 + 4, p.y - Math.min(r, 60) * 0.72, '500 10.5px Outfit Variable, sans-serif', col);
+      if (L.labels && !pinned && (wide || isM || glows || fov < 6)) label(d.n && (wide || fov < 8) ? d.n : d.m ? `M${d.m}` : d.id, p.x + Math.min(r, 60) * 0.72 + 4, p.y - Math.min(r, 60) * 0.72, '500 10.5px Outfit Variable, sans-serif', col);
     }
   }
 
@@ -270,8 +276,9 @@ function drawOverlay(ctx: CanvasRenderingContext2D, sky: SkyView, W: number, H: 
       const p = sky.project(v); if (!p || p.x < 0 || p.x > W || p.y < 0 || p.y > H) continue;
       const h = altaz(snap.M, v); if (h.alt < 1) continue;
       if (s.m > sky.zoomLimit()) continue;
-      out.push({ key: `star:${s.i}`, x: p.x, y: p.y, r: 5, label: s.label, kind: 'star', pri: 1 });
-      label(s.label, p.x + 7, p.y - 7, '400 11px Outfit Variable, sans-serif', `rgba(244,242,255,${0.55 - day * 0.4})`);
+      const sk = `star:${s.i}`;
+      out.push({ key: sk, x: p.x, y: p.y, r: 5, label: s.label, kind: 'star', pri: 1 });
+      if (sk !== sel) label(s.label, p.x + 7, p.y - 7, '400 11px Outfit Variable, sans-serif', `rgba(244,242,255,${0.55 - day * 0.4})`);
     }
   }
 

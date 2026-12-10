@@ -15,18 +15,27 @@ const DEFAULT_MAG: Record<number, number> = { 1: 7.5, 2: 7.5, 3: 9, 4: 11, 5: 8 
 // one nanoLambert per (mag-0 flux per square arcsecond) … 34.08·e^20.7233
 const NL_PER_FLUX = 34.08 * Math.exp(20.7233);
 
+// a cluster's catalogue magnitude is mostly its stars, which the star layer already draws
+const glowMag = (d: DSO) => (d.v ?? DEFAULT_MAG[TYPE[d.t]]) + (d.t === 'cluster+neb' && !/nebula/i.test(d.n ?? '') ? 3 : 0);
+/** whether this object is drawn as light in the sky (and so must be clickable there) */
+export function dsoGlows(d: DSO) {
+  const ty = TYPE[d.t];
+  if (ty == null || !d.a) return false;
+  const v = glowMag(d);
+  if (v == null || isNaN(v) || v > 12.5) return false;
+  return !(ty === 0 && v > 11.5 && !d.m);
+}
+
 export function buildDSOMesh(list: DSO[]) {
   const pos: number[] = [], uv: number[] = [], info: number[] = [], axes: number[] = [];
   const idx: number[] = [];
   let n = 0;
   for (const d of list) {
-    const ty = TYPE[d.t];
-    if (ty == null || !d.a) continue;
-    // a cluster's catalogue magnitude is mostly its stars, which the star layer already draws
-    const v = (d.v ?? DEFAULT_MAG[ty]) + (d.t === 'cluster+neb' && !/nebula/i.test(d.n ?? '') ? 3 : 0);
-    if (v == null || v > 12.5) continue;
-    if (ty === 0 && v > 11.5 && !d.m) continue;
-    const A = Math.max(d.a, 0.2) / 2, B = Math.max(d.b ?? d.a, 0.2) / 2; // arcmin, semi-axes
+    if (!dsoGlows(d)) continue;
+    const ty = TYPE[d.t]!;
+    const v = glowMag(d);
+    const A0 = d.a!;
+    const A = Math.max(A0, 0.2) / 2, B = Math.max(d.b ?? A0, 0.2) / 2; // arcmin, semi-axes
     const areaAs = A * 60 * B * 60 * NORM[ty];
     const peak = NL_PER_FLUX * 10 ** (-0.4 * v) / areaAs;
     const ra = d.ra * D2R, de = d.de * D2R, pa = (d.pa ?? 0) * D2R;
