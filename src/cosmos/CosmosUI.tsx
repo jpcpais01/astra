@@ -100,7 +100,9 @@ function CosmosNav() {
               <div class="cn-tour-grid">
                 {VIEWS.map((v) => (
                   <button class={`cn-tour${focus === v.key ? ' on' : ''}`} onClick={() => fly(v.key)}>
-                    <b>{v.name}</b><span>{v.sub}</span>
+                    {/* rendered from Astra's own Cosmos view */}
+                    <i class="cn-tour-img" style={{ backgroundImage: `url(/tex/journeys/${v.key.slice(5)}.webp)` }} />
+                    <span class="cn-tour-cap"><b>{v.name}</b><span>{v.sub}</span></span>
                   </button>
                 ))}
               </div>

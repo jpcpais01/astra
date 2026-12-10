@@ -106,3 +106,7 @@ The Milky Way disc, the Andromeda, Triangulum and Small Magellanic Cloud models,
 volumetric nebulae are generated at runtime by Astra's own code. Arm geometry follows
 Reid et al. 2019; positions and sizes of nebulae, clusters and galaxies come from OpenNGC and the literature values
 quoted in `src/cosmos/targets.ts`.
+
+## Journey card images
+
+`public/tex/journeys/*.webp` are screenshots rendered by Astra's own Cosmos view (no outside imagery). They inherit the credits of the textures and catalogues above.

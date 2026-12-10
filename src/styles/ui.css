@@ -278,15 +278,19 @@
 .cn-moons { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 8px 8px 30px; }
 .chip.sm { height: 22px; font-size: 11px; padding: 0 8px; }
 .cn-tour-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px 6px 4px; }
-.cn-tour { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 14px; text-align: left; min-height: 78px; justify-content: flex-end;
-  background: radial-gradient(120% 90% at 100% 0%, rgba(255, 255, 255, .16), transparent 60%), rgba(255, 255, 255, .03); border: 1px solid var(--line); transition: all .25s var(--ease); }
-.cn-tour:nth-child(2) { background: radial-gradient(120% 90% at 100% 0%, rgba(255, 215, 154, .14), transparent 60%), rgba(255, 255, 255, .03); }
-.cn-tour:nth-child(3) { background: radial-gradient(120% 90% at 100% 0%, rgba(255, 176, 196, .16), transparent 60%), rgba(255, 255, 255, .03); }
-.cn-tour:nth-child(4) { background: radial-gradient(120% 90% at 100% 0%, rgba(142, 230, 240, .16), transparent 60%), rgba(255, 255, 255, .03); }
+.cn-tour { position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: 122px; padding: 0; border-radius: 14px; overflow: hidden; text-align: left;
+  background: #050506; border: 1px solid var(--line); transition: border-color .25s var(--ease), transform .25s var(--ease); isolation: isolate; }
+.cn-tour-img { position: absolute; inset: 0; z-index: -1; background-size: cover; background-position: center 35%; transform: scale(1.02); transition: transform .6s var(--ease), filter .4s; filter: saturate(1.1) brightness(.95); }
+.cn-tour:hover .cn-tour-img { transform: scale(1.08); filter: saturate(1.2) brightness(1.1); }
 .cn-tour:hover { border-color: var(--line-3); transform: translateY(-1px); }
-.cn-tour.on { border-color: rgba(255, 255, 255, .55); }
-.cn-tour b { font: 400 18px/1.05 var(--serif); }
-.cn-tour span { font-size: 10.5px; color: var(--ink-3); line-height: 1.3; }
+.cn-tour.on { border-color: rgba(255, 255, 255, .6); }
+/* a crisp frosted strip carries the text over the picture */
+.cn-tour-cap { display: flex; flex-direction: column; gap: 1px; margin: 5px; padding: 5px 8px 6px; border-radius: 10px;
+  background: rgba(10, 10, 12, .38); border: 1px solid rgba(255, 255, 255, .1); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2); }
+:root.lowfx .cn-tour-cap { backdrop-filter: none; background: rgba(10, 10, 12, .72); }
+.cn-tour b { font: 400 14.5px/1.1 var(--serif); letter-spacing: -.005em; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cn-tour-cap > span { font-size: 9.5px; color: rgba(255, 255, 255, .62); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cosmos-card { position: absolute; top: 74px; right: 14px; width: 360px; max-height: calc(100% - 74px - 86px); overflow-y: auto; z-index: 20; padding: 18px; }
 .cc-title { font-size: 46px; margin: 6px 0 8px; }
 .cc-blurb { margin: 0 0 12px; color: var(--ink-2); font-size: 13.5px; line-height: 1.55; }
