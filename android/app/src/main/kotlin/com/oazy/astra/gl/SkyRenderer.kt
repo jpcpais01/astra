@@ -23,8 +23,25 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.tan
 
+/** Straight pieces of line, each as two triangles that the shader widens on screen */
+private class Pieces {
+    private var data = FloatArray(1 shl 16); private var n = 0
+    /** the last two say how far each end is from a star, in degrees */
+    fun add(a: V3, b: V3, gapA: Double = 90.0, gapB: Double = 90.0) {
+        if (n + 48 > data.size) data = data.copyOf(data.size * 2)
+        corner(a, b, 1f, gapA); corner(a, b, -1f, gapA); corner(b, a, -2f, gapB)
+        corner(b, a, -2f, gapB); corner(a, b, -1f, gapA); corner(b, a, 2f, gapB)
+    }
+    private fun corner(p: V3, o: V3, side: Float, gap: Double) {
+        put(p.x); put(p.y); put(p.z); put(o.x); put(o.y); put(o.z); data[n++] = side; put(gap)
+    }
+    private fun put(v: Double) { data[n++] = v.toFloat() }
+    fun done() = data.copyOf(n)
+}
+
 /** The sky at one instant, prepared off the GL thread */
-class SkyScene(val snap: Snapshot, val domes: LightPollution.Domes?, val sqm: Double) {
+class SkyScene(val snap: Snapshot, townLight: LightPollution.Domes?, val light: SkyLight) {
+    val domes = townLight.takeIf { light == SkyLight.REAL }
     val world = HOR2WORLD * snap.frame.toHor
     private val sunVec = snap.sun.vec * snap.sun.distAU
 
@@ -48,7 +65,7 @@ class SkyScene(val snap: Snapshot, val domes: LightPollution.Domes?, val sqm: Do
 }
 
 /** What to draw this frame */
-class SkyFrame(val scene: SkyScene, val camera: SkyCamera, val layers: Layers, val red: Boolean)
+class SkyFrame(val scene: SkyScene, val camera: SkyCamera, val layers: Layers, val red: Boolean, val photos: List<SkyPhoto>, val open: OpenSky)
 
 class SkyRenderer(private val assets: AssetManager, private val catalog: Catalog, /** device pixels per dp */ private val density: Float) : GLSurfaceView.Renderer {
     @Volatile var frame: SkyFrame? = null
@@ -58,12 +75,17 @@ class SkyRenderer(private val assets: AssetManager, private val catalog: Catalog
     private lateinit var line: Program
     private lateinit var disc: Program
     private lateinit var dso: Program
+    private lateinit var photo: Program
+    private lateinit var mask: Program
     private lateinit var starMesh: Mesh
     private lateinit var lineMesh: Mesh
     private lateinit var gridMesh: Mesh
     private lateinit var dsoMesh: Mesh
     private lateinit var planetMesh: Mesh
     private val textures = HashMap<String, Int>()
+    private val photoTextures = HashMap<SkyPhoto, Int>()
+    private var view = 0
+    private var viewOf: OpenSky? = null
     private var empty = 0
     private var dome = 0
     private var domeOf: LightPollution.Domes? = null
@@ -88,14 +110,14 @@ class SkyRenderer(private val assets: AssetManager, private val catalog: Catalog
             glBindVertexArray(0)
         }
         fun update(data: FloatArray) { glBindBuffer(GL_ARRAY_BUFFER, vbo); glBufferSubData(GL_ARRAY_BUFFER, 0, data.size * 4, buffer(data)) }
-        fun draw(mode: Int, n: Int = count) { if (n > 0) { glBindVertexArray(vao); glDrawArrays(mode, 0, n); glBindVertexArray(0) } }
+        fun draw(mode: Int, n: Int = count, first: Int = 0) { if (n > 0) { glBindVertexArray(vao); glDrawArrays(mode, first, n); glBindVertexArray(0) } }
         private fun buffer(d: FloatArray): FloatBuffer = ByteBuffer.allocateDirect(d.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(d).also { it.position(0) }
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        textures.clear(); domeOf = null
+        textures.clear(); photoTextures.clear(); domeOf = null; viewOf = null; view = 0
         atmos = Program(assets, "atmos", "atmos"); star = Program(assets, "star", "star"); line = Program(assets, "line", "line")
-        disc = Program(assets, "disc", "disc"); dso = Program(assets, "dso", "dso")
+        disc = Program(assets, "disc", "disc"); dso = Program(assets, "dso", "dso"); photo = Program(assets, "photo", "photo"); mask = Program(assets, "mask", "mask")
         val starLayout = listOf("position" to 3, "aMag" to 1, "aColor" to 3)
         val s = catalog.stars
         val sd = FloatArray(s.count * 7)
@@ -106,8 +128,9 @@ class SkyRenderer(private val assets: AssetManager, private val catalog: Catalog
         }
         starMesh = Mesh(star, sd, starLayout)
         planetMesh = Mesh(star, FloatArray(11 * 7), starLayout, dynamic = true)
-        lineMesh = Mesh(line, constellationLines(), listOf("position" to 3))
-        gridMesh = Mesh(line, grid(), listOf("position" to 3))
+        val lineLayout = listOf("position" to 3, "aOther" to 3, "aSide" to 1, "aEnd" to 1)
+        lineMesh = Mesh(line, constellationLines(), lineLayout)
+        gridMesh = Mesh(line, grid(), lineLayout)
         dsoMesh = Mesh(dso, DeepSkyGlow.vertices(catalog.dsos), listOf("position" to 3, "aUV" to 2, "aInfo" to 3, "aAxes" to 2))
         empty = texture(1, 1, ByteBuffer.allocateDirect(4))
         dome = 0
@@ -116,20 +139,22 @@ class SkyRenderer(private val assets: AssetManager, private val catalog: Catalog
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) { width = w; height = h; glViewport(0, 0, w, h) }
 
     private fun constellationLines(): FloatArray {
-        val out = ArrayList<Float>()
+        val out = Pieces()
         for (c in catalog.constellations.values) for (l in c.lines) for (i in 1 until l.size) {
             // short pieces, so long lines follow the sphere
-            val n = max(1, kotlin.math.ceil(angSep(l[i - 1], l[i]) / 2).toInt())
-            for (k in 0 until n) for (t in doubleArrayOf(k / n.toDouble(), (k + 1) / n.toDouble())) (l[i - 1] + (l[i] - l[i - 1]) * t).let { out += it.x.toFloat(); out += it.y.toFloat(); out += it.z.toFloat() }
+            val long = angSep(l[i - 1], l[i]); val n = max(1, kotlin.math.ceil(long / 2).toInt())
+            for (k in 0 until n) {
+                val a = k / n.toDouble(); val b = (k + 1) / n.toDouble()
+                out.add(l[i - 1] + (l[i] - l[i - 1]) * a, l[i - 1] + (l[i] - l[i - 1]) * b, min(a, 1 - a) * long, min(b, 1 - b) * long)
+            }
         }
-        return out.toFloatArray()
+        return out.done()
     }
     private fun grid(): FloatArray {
-        val out = ArrayList<Float>()
-        fun add(alt: Double, az: Double) = altAzToWorld(alt, az).let { out += it.x.toFloat(); out += it.y.toFloat(); out += it.z.toFloat() }
-        for (alt in 0..80 step 10) for (az in 0 until 360 step 2) { add(alt.toDouble(), az.toDouble()); add(alt.toDouble(), az + 2.0) }
-        for (az in 0 until 360 step 15) for (alt in 0..86 step 2) { add(alt.toDouble(), az.toDouble()); add(alt + 2.0, az.toDouble()) }
-        return out.toFloatArray()
+        val out = Pieces()
+        for (alt in 0..80 step 10) for (az in 0 until 360 step 2) out.add(altAzToWorld(alt.toDouble(), az.toDouble()), altAzToWorld(alt.toDouble(), az + 2.0))
+        for (az in 0 until 360 step 15) for (alt in 0..86 step 2) out.add(altAzToWorld(alt.toDouble(), az.toDouble()), altAzToWorld(alt + 2.0, az.toDouble()))
+        return out.done()
     }
 
     private fun texture(w: Int, h: Int, pixels: ByteBuffer): Int {
@@ -156,6 +181,24 @@ class SkyRenderer(private val assets: AssetManager, private val catalog: Catalog
         t[0]
     }
 
+    private fun photoTexture(p: SkyPhoto) = photoTextures.getOrPut(p) {
+        val t = IntArray(1); glGenTextures(1, t, 0); glBindTexture(GL_TEXTURE_2D, t[0])
+        GLUtils.texImage2D(GL_TEXTURE_2D, 0, p.image, 0); glGenerateMipmap(GL_TEXTURE_2D); wrap(GL_LINEAR_MIPMAP_LINEAR)
+        t[0]
+    }
+    /** The skyline as a strip of texels, one per degree of azimuth: the lowest and highest visible altitude */
+    private fun viewTexture(o: OpenSky): Int {
+        if (viewOf === o) return view
+        if (view == 0) { val t = IntArray(1); glGenTextures(1, t, 0); view = t[0] }
+        val b = ByteBuffer.allocateDirect(720)
+        for (i in 0 until 360) for (v in floatArrayOf(o.lows[i], o.highs[i])) b.put(Math.round(v.coerceIn(0f, 90f) / 90 * 255).toByte())
+        b.position(0); glBindTexture(GL_TEXTURE_2D, view); glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, 360, 1, 0, GL_RG, GL_UNSIGNED_BYTE, b)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+        viewOf = o
+        return view
+    }
+
     override fun onDrawFrame(gl: GL10?) {
         val f = frame
         if (f == null) { glClearColor(0f, 0f, 0f, 1f); glClear(GL_COLOR_BUFFER_BIT); return }
@@ -167,7 +210,10 @@ class SkyRenderer(private val assets: AssetManager, private val catalog: Catalog
             if (dome != 0) glDeleteTextures(1, intArrayOf(dome), 0)
             dome = texture(s.domes.width, s.domes.height, ByteBuffer.allocateDirect(s.domes.pixels.size).put(s.domes.pixels).also { it.position(0) })
         }
-        val vp = cam.viewProjection()
+        val vp = cam.viewProjection(); val perfect = s.light == SkyLight.PERFECT
+        val px = height / cam.height * density // GL pixels per dp
+        val pxPerDeg = cam.pxPerDeg * height / cam.height
+        photoTextures.keys.filter { it !in f.photos }.forEach { glDeleteTextures(1, intArrayOf(photoTextures.remove(it)!!), 0) }
         val k = snap.ctx.k; // zooming in is looking through the gear, so passing cloud no longer hides the target
         val cloud = if (on.clouds) snap.ctx.cloud * clamp((cam.fov - 12) / 25, 0.0, 1.0) else 0.0
         val wind = max(2.0, snap.hour?.wind ?: 8.0) * 0.00035
@@ -179,45 +225,68 @@ class SkyRenderer(private val assets: AssetManager, private val catalog: Catalog
         fun light(p: Program) {
             val nat = magToNL(NATURAL_SKY); val tw = twilightMag(snap.sun.alt)?.let(::magToNL) ?: 0.0
             p.set("uSunDir", s.world * snap.sun.vec); p.set("uMoonDir", s.world * snap.moon.vec)
-            p.set("uMoonPhase", snap.moon.phaseAngle); p.set("uMoonUp", snap.moon.alt > -0.5); p.set("uSunAlt", snap.sun.alt)
-            p.set("uNatNL", nat); p.set("uArtNL", max(0.0, magToNL(s.sqm) - nat)); p.set("uTwNL", tw)
+            p.set("uMoonPhase", snap.moon.phaseAngle); p.set("uMoonUp", snap.moon.alt > -0.5 && !perfect); p.set("uSunAlt", snap.sun.alt)
+            p.set("uNatNL", nat); p.set("uArtNL", max(0.0, magToNL(snap.sqm) - nat)); p.set("uTwNL", tw)
             // partial dark adaptation at night; by day the eye adapts fully, so the blue never burns out
-            p.set("uAdapt", max(12500 * (max(magToNL(snap.ctx.zenith), 40.0) / 60).pow(0.62), tw * 1.35))
-            p.set("uDomeNL", if (dome != 0) domeOf!!.peakNL else 0.0)
+            p.set("uAdapt", max(12500 * (max(magToNL(snap.ctx.zenith), 40.0) / 60).pow(0.8), tw * 1.35))
+            p.set("uDomeNL", if (dome != 0 && s.domes != null) s.domes.peakNL else 0.0)
             p.sampler("uDome", 1, if (dome != 0) dome else empty)
         }
 
         glDisable(GL_BLEND)
         atmos.use(); air(atmos); light(atmos)
         atmos.set("uRight", cam.right); atmos.set("uUp", cam.up); atmos.set("uFwd", cam.fwd); atmos.set("uTan", cam.tanX, cam.tanY)
-        atmos.set("uWorldToGal", EQ2GAL * s.world.transposed()); atmos.set("uMWnl", 3000.0); atmos.set("uMWon", on.milkyWay); atmos.set("uAtmos", true)
+        atmos.set("uWorldToGal", EQ2GAL * s.world.transposed()); atmos.set("uMWnl", if (perfect) 6500.0 else 4200.0); atmos.set("uMWon", on.milkyWay); atmos.set("uAtmos", true)
         atmos.sampler("uMW", 0, texture("milkyway_4k.webp", mips = false))
         glDrawArrays(GL_TRIANGLES, 0, 3)
 
         glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE)
         if (on.deepSky) {
             dso.use(); air(dso); light(dso)
-            dso.set("uWorld", s.world); dso.setMatrix4("uViewProj", vp); dso.set("uPxPerDeg", cam.pxPerDeg * height / cam.height)
-            dso.set("uGain", 1.6 * (1 + 0.5 * clamp(log10(60 / cam.fov), 0.0, 2.5)))
-            dsoMesh.draw(GL_TRIANGLES)
+            dso.set("uWorld", s.world); dso.setMatrix4("uViewProj", vp); dso.set("uPxPerDeg", pxPerDeg)
+            val gain = 1.6 * (1 + 0.5 * clamp(log10(60 / cam.fov), 0.0, 2.5))
+            // where a photograph shows, the painted glow gives way to it
+            val fades = HashMap<Int, Double>()
+            for (p in f.photos) { val a = p.fade(cam, snap.sun.alt); if (a > 0) for (i in p.covers) fades[i] = max(a, fades[i] ?: 0.0) }
+            dso.set("uGain", gain)
+            var from = 0
+            for (i in fades.keys.sorted()) { dsoMesh.draw(GL_TRIANGLES, (i - from) * 6, from * 6); from = i + 1 }
+            dsoMesh.draw(GL_TRIANGLES, dsoMesh.count - from * 6, from * 6)
+            for ((i, a) in fades) if (a < 1) { dso.set("uGain", gain * (1 - a)); dsoMesh.draw(GL_TRIANGLES, 6, i * 6) }
+
+            photo.use(); air(photo); photo.set("uWorld", s.world); photo.setMatrix4("uViewProj", vp)
+            for (p in f.photos) {
+                val a = p.fade(cam, snap.sun.alt)
+                if (a <= 0 || (refracted(s.world * p.target.vec) dot cam.fwd) < 0.1) continue
+                val c = p.target
+                photo.set("uCenter", c.vec); photo.set("uEast", V3(-kotlin.math.sin(c.ra * D2R), kotlin.math.cos(c.ra * D2R), 0.0)); photo.set("uSize", tan(p.fov * D2R / 2))
+                photo.set("uFade", a); photo.set("uFloor", p.floor); photo.sampler("uTex", 0, photoTexture(p))
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+            }
         }
         line.use(); line.setMatrix4("uViewProj", vp); line.set("uGround", on.ground); line.set("uRed", f.red)
-        if (on.grid) { line.set("uWorld", IDENTITY); line.set("uColor", V3(0.4, 0.42, 0.5)); line.set("uAlpha", 0.3); glLineWidth(1f); gridMesh.draw(GL_LINES) }
+        line.set("uViewport", width.toDouble(), height.toDouble()); line.set("uPx", px); line.set("uPxPerDeg", pxPerDeg)
+        if (on.grid) { line.set("uWorld", IDENTITY); line.set("uColor", V3(0.4, 0.42, 0.5)); line.set("uAlpha", 0.16); gridMesh.draw(GL_TRIANGLES) }
         if (on.constellations) {
-            line.set("uWorld", s.world); line.set("uColor", V3(0.62, 0.66, 0.78)); line.set("uAlpha", 0.2 * (1 - clamp((snap.sun.alt + 8) / 10, 0.0, 1.0)))
-            glLineWidth(max(1f, density * 0.5f)); lineMesh.draw(GL_LINES)
+            line.set("uWorld", s.world); line.set("uColor", V3(0.62, 0.68, 0.8)); line.set("uAlpha", 0.2 * (1 - clamp((snap.sun.alt + 8) / 10, 0.0, 1.0)))
+            lineMesh.draw(GL_TRIANGLES)
         }
 
         val limit = zoomLimit(snap.nelm, cam.fov)
-        val px = height / cam.height * density // GL pixels per dp
         star.use(); air(star)
         star.set("uWorld", s.world); star.setMatrix4("uViewProj", vp); star.set("uLimit", limit); star.set("uTime", time)
         star.set("uBase", 1.05 * px * clamp((60 / cam.fov).pow(0.12), 0.85, 1.6)); star.set("uMaxSize", 14.0 * px); star.set("uTwinkle", if (cam.fov > 20) 0.35 else 0.12); star.set("uBright", 1.0)
-        starMesh.draw(GL_POINTS, catalog.stars.brighterThan(limit + 0.6))
+        starMesh.draw(GL_POINTS, catalog.stars.brighterThan(limit + 2.3))
         if (on.planets) { planetMesh.update(planets(s)); star.set("uBright", 1.15); planetMesh.draw(GL_POINTS) }
 
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
         for (d in s.discs) disc(f, d, vp)
+
+        if (f.open.on) {
+            mask.use(); mask.set("uRight", cam.right); mask.set("uUp", cam.up); mask.set("uFwd", cam.fwd); mask.set("uTan", cam.tanX, cam.tanY)
+            mask.set("uGround", on.ground); mask.set("uRed", f.red); mask.set("uPx", px); mask.sampler("uView", 0, viewTexture(f.open))
+            glDrawArrays(GL_TRIANGLES, 0, 3)
+        }
     }
 
     private fun planets(s: SkyScene): FloatArray {
@@ -277,10 +346,11 @@ object DeepSkyGlow {
         val v = mag(t, type) ?: return false
         return t.a != null && v <= 12.5 && !(type == 0 && v > 11.5 && t.messier == null)
     }
+    /** the ones drawn, in the order they are drawn */
+    fun drawn(list: List<Target>) = list.filter(::glows)
     fun vertices(list: List<Target>): FloatArray {
         val out = ArrayList<Float>(); var n = 0
-        for (t in list) {
-            if (!glows(t)) continue
+        for (t in drawn(list)) {
             val type = TYPES[t.type]!!
             val a = max(t.a!!, 0.2) / 2; val b = max(t.b ?: t.a!!, 0.2) / 2 // semi-axes, arcmin
             val peak = NL_PER_FLUX * 10.0.pow(-0.4 * mag(t, type)!!) / (a * 60 * b * 60 * NORM[type])

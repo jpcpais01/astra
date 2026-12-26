@@ -38,13 +38,13 @@ fun TargetScreen(m: AstraModel, key: String) {
 
                 val b = r.best
                 Row(Modifier.fillMaxWidth().padding(top = 18.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                    T(b?.verdict?.label ?: "Not up at night", Type.heading, palette.grade(b?.verdict?.grade ?: 0))
+                    T(b?.verdict?.label ?: if (s.open.on) "Not in your view" else "Not up at night", Type.heading, palette.grade(b?.verdict?.grade ?: 0))
                     if (b != null) T("with ${s.gear.name}", Type.small, palette.ink3, Modifier.padding(start = 12.dp), lines = 1)
                 }
                 if (b != null) {
                     T("Best at ${clock.time(b.t)}, ${place(b.alt, b.az)}." + if ((b.cloud ?: 0.0) > 0.5) " Clouds are likely then." else "", Type.body, palette.ink2, Modifier.padding(top = 4.dp))
                     b.verdict.notes.forEach { T("$it.", Type.small, palette.ink3, Modifier.padding(top = 2.dp)) }
-                } else T("It stays too low to observe from here on this night.", Type.body, palette.ink2, Modifier.padding(top = 4.dp))
+                } else T(if (s.open.on) "It never crosses the part of the sky you marked as your view on this night." else "It stays too low to observe from here on this night.", Type.body, palette.ink2, Modifier.padding(top = 4.dp))
 
                 HeightCard(m, s, r)
                 if (t.kind != Kind.STAR) if (s.gear.isImaging) Shoot(m, s, r) else Look(s, r)
@@ -108,17 +108,17 @@ private fun Preview(m: AstraModel, s: Session, t: Target, snap: Snapshot) = Box(
 @Composable
 private fun HeightCard(m: AstraModel, s: Session, r: Ranked) {
     val clock = LocalClock.current; val n = s.night
-    val alts = remember(s, r.key) { s.altitudes(r.target) }
+    val path = remember(s, r.key) { s.path(r.target) }; val alts = remember(path) { DoubleArray(path.size) { path[it].alt } }
     var probe by remember(r.key, n) { mutableStateOf<Long?>(null) }
     val t = probe ?: if (m.time in n.span()) m.time else r.best?.t ?: n.middle
-    val alt = alts[((t - n.start) / 600000.0).roundToInt().coerceIn(0, alts.lastIndex)]
+    val at = path[((t - n.start) / 600000.0).roundToInt().coerceIn(0, path.lastIndex)]; val alt = at.alt
     Panel(Modifier.fillMaxWidth().padding(top = 18.dp), padding = 14.dp) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), Arrangement.SpaceBetween) {
             T("Height above the horizon", Type.small, palette.ink3)
-            T("${clock.time(t)}, ${if (alt < 0) "below" else "${fmt(alt)}°"}", Type.small, palette.ink, lines = 1)
+            T("${clock.time(t)}, ${if (alt < 0) "below" else "${fmt(alt)}° ${azName(at.az)}"}${if (alt > 0 && !s.open.sees(alt, at.az)) ", hidden" else ""}", Type.small, palette.ink, lines = 1)
         }
         Spacer(Modifier.height(10.dp))
-        NightChart(n, m.weather, m.time, altitudes = alts, best = r.best?.t, probe = probe, label = "Height of ${r.target.name} through the night") { probe = it }
+        NightChart(n, m.weather, m.time, altitudes = alts, visible = if (s.open.on) { i -> s.open.sees(path[i].alt, path[i].az) } else null, best = r.best?.t, probe = probe, label = "Height of ${r.target.name} through the night") { probe = it }
     }
 }
 

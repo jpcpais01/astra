@@ -46,7 +46,7 @@ fun TargetsScreen(m: AstraModel) {
     val rows = remember(m.ranked, sort, family, m.saved, s) {
         val base = when (sort) {
             Sort.TONIGHT -> m.ranked.filter { (it.best?.verdict?.grade ?: 0) > 0 }
-            Sort.NOW -> m.ranked.filter { it.now.alt > 10 && it.now.verdict.grade > 0 }.sortedByDescending { it.pick - (it.best?.verdict?.score ?: 0) + it.now.verdict.score }
+            Sort.NOW -> m.ranked.filter { it.now.alt > 10 && s?.open?.sees(it.now.alt, it.now.az) != false && it.now.verdict.grade > 0 }.sortedByDescending { it.pick - (it.best?.verdict?.score ?: 0) + it.now.verdict.score }
             Sort.SAVED -> m.saved.mapNotNull { k -> m.ranked(k) }.sortedByDescending { it.pick }
         }
         base.filter { family == Family.ALL || it.target.type in family.types }.take(200)
@@ -92,7 +92,7 @@ fun TargetRow(m: AstraModel, r: Ranked, snap: Snapshot?, now: Boolean, onClick: 
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) { T(t.name, Type.name, lines = 1, modifier = Modifier.weight(1f).padding(end = 8.dp)); if (at != null) GradeMark(at.verdict) }
             T(listOfNotNull(typeName(t).takeIf { it != t.name && t.kind != Kind.MOON }, if (t.kind == Kind.DSO) t.alias.substringBefore(" · ").ifEmpty { null } else t.alias.ifEmpty { null }).joinToString(" · "), Type.small, palette.ink3, lines = 1)
-            T(if (at == null) "Stays below the horizon" else if (now) "${fmt(at.alt)}° up in the ${compass(at.az)}" else "Best at ${clock.time(at.t)}, ${fmt(at.alt)}° up", Type.small, palette.ink2, lines = 1)
+            T(if (at == null) if (m.open.on) "Not in your view this night" else "Stays below the horizon" else if (now) "${fmt(at.alt)}° up in the ${compass(at.az)}" else "Best at ${clock.time(at.t)}, ${fmt(at.alt)}° up", Type.small, palette.ink2, lines = 1)
         }
     }
 }

@@ -28,6 +28,13 @@ ASTRA_KEYSTORE=/path/astra.keystore ASTRA_KEYSTORE_PASSWORD=... ./gradlew :app:a
 
 Raise `versionCode` in `app/build.gradle.kts` for every release.
 
+## The sky view
+
+- "My view" (`core/OpenSky.kt`, `ui/ViewEditor.kt`) is a list of areas joined into one skyline. It is saved per place,
+  grays out the rest of the sky, and targets are timed for when they cross it.
+- "No city light" and "Perfect" change only how the sky is drawn. Targets are always judged for the real sky.
+- Zooming in on a galaxy, nebula or cluster fetches its DSS2 photograph from CDS Strasbourg (`gl/SkyPhotos.kt`).
+
 ## Gear facts
 
 The DWARF 3 preset uses [DWARFLAB's published specifications](https://dwarflab.com/pages/explore-the-unknown).

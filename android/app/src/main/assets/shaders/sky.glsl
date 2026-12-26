@@ -2,7 +2,9 @@ uniform vec3 uSunDir; uniform vec3 uMoonDir; uniform float uMoonPhase; uniform f
 uniform float uK; uniform float uNatNL; uniform float uArtNL; uniform float uTwNL; uniform float uSunAlt; uniform float uAdapt;
 uniform sampler2D uDome; uniform float uDomeNL;
 const vec3 colNat = vec3(0.58, 0.66, 0.92);
-const vec3 colArt = vec3(0.86, 0.74, 0.64);
+// town light: near neutral overhead, warm where it is thick near the horizon
+const vec3 colArt = vec3(1.0, 0.72, 0.46);
+vec3 artColor(float alt){ return mix(colArt, vec3(0.70, 0.73, 0.80), smoothstep(0., 0.75, alt)); }
 float moonNL(vec3 d){
   if (uMoonUp < 0.5) return 0.;
   float a = abs(uMoonPhase);
@@ -28,7 +30,7 @@ vec3 skyNL(vec3 d){
   // airglow brightens towards the horizon (van Rhijn), peaking a few degrees up
   float Lnat = uNatNL * mix(1., X, 0.55);
   float Lart = uArtNL * mix(1., X, 0.5);
-  vec3 L = colNat*Lnat + colArt*(Lart + domeNL(az, alt));
+  vec3 L = colNat*Lnat + artColor(alt)*(Lart + domeNL(az, alt));
   if (uTwNL > 0.) {
     float cosSun = dot(d, uSunDir);
     float sunAz = atan(uSunDir.x, -uSunDir.z);
@@ -55,6 +57,6 @@ vec3 skyNL(vec3 d){
 // tone map: partial dark adaptation, then mesopic desaturation
 vec3 tonemap(vec3 L){
   vec3 col = 1. - exp(-L / uAdapt);
-  float sat = mix(0.62, 1.0, smoothstep(-10., 0., uSunAlt));
+  float sat = mix(0.72, 1.0, smoothstep(-10., 0., uSunAlt));
   return mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, sat);
 }

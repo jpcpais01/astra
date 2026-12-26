@@ -40,6 +40,11 @@ class AstraModel(app: Application) : AndroidViewModel(app) {
     var layers by mutableStateOf(store.layers); private set
     var saved by mutableStateOf(store.saved); private set
     var red by mutableStateOf(store.red); private set
+    /** the part of the sky that can be seen from this place; null until it has been set up here */
+    var myView by mutableStateOf(store.site?.let(store::openSky)); private set
+    val open get() = myView ?: OpenSky()
+    /** the sky view is showing the editor for it */
+    var shapingView by mutableStateOf(false)
 
     // ---- where they are in the app
     var tab by mutableStateOf(Tab.TONIGHT)
@@ -97,13 +102,13 @@ class AstraModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private data class Inputs(val site: Site, val gear: Gear, val weather: Weather?, val date: LocalDate, val catalog: Catalog, val lp: LightPollution)
-    private fun inputs(): Inputs? { val s = site; val c = catalog; val l = lightPollution; return if (s != null && c != null && l != null) Inputs(s, gear, weather, date, c, l) else null }
+    private data class Inputs(val site: Site, val gear: Gear, val weather: Weather?, val date: LocalDate, val catalog: Catalog, val lp: LightPollution, val open: OpenSky)
+    private fun inputs(): Inputs? { val s = site; val c = catalog; val l = lightPollution; return if (s != null && c != null && l != null) Inputs(s, gear, weather, date, c, l, /* judged again once the edges are set */ (if (shapingView) session?.open else open.takeIf { it.on }) ?: OpenSky()) else null }
 
     private var night: Night? = null
     private suspend fun compute(i: Inputs) {
         val n = night?.takeIf { it.date == i.date && it.site == i.site } ?: withContext(Dispatchers.Default) { Night(i.site, i.date) }.also { night = it }
-        val s = Session(i.site, i.gear, i.weather, i.lp.sqm(i.site.lat, i.site.lon, i.site.elev), n, i.catalog)
+        val s = Session(i.site, i.gear, i.weather, i.lp.sqm(i.site.lat, i.site.lon, i.site.elev), n, i.catalog, i.open)
         // the curves and times can show straight away; the ranking follows
         if (session?.night !== n || session?.site != i.site) { ranked = emptyList(); highlights = emptyList() }
         session = s; outlook = Session.outlook(n, i.weather)
@@ -173,10 +178,15 @@ class AstraModel(app: Application) : AndroidViewModel(app) {
     // ---- choices
     fun choose(g: Gear) { gear = g; store.gear = g }
     fun choose(l: Layers) { layers = l; store.layers = l }
+    /** While its edges are being dragged; [keepView] saves it */
+    fun shape(o: OpenSky) { myView = o }
+    fun keepView() { val s = site; val o = myView; if (s != null && o != null) store.keep(s, o) }
+    fun useView(on: Boolean) { shape(open.copy(on = on)); keepView() }
+    fun editView() { useView(true); selected = null; shapingView = true }
     fun nightVision(on: Boolean) { red = on; store.red = on }
     fun toggleSaved(key: String) { saved = if (key in saved) saved - key else saved + key; store.saved = saved }
 
-    fun moveTo(s: Site) { site = s; store.site = s; selected = null; live = true; time = System.currentTimeMillis(); today = planningDate(s); date = today; picking = false }
+    fun moveTo(s: Site) { site = s; store.site = s; myView = store.openSky(s); shapingView = false; selected = null; live = true; time = System.currentTimeMillis(); today = planningDate(s); date = today; picking = false }
     fun moveTo(c: City) = moveTo(Site(c.lat, c.lon, 0.0, c.name, c.country, null))
     fun moveTo(lat: Double, lon: Double, elev: Double = 0.0, gps: Boolean = false) {
         val near = nearest(lat, lon)
@@ -210,8 +220,8 @@ class AstraModel(app: Application) : AndroidViewModel(app) {
         val t = s.find(key, s.snapshot(time)) ?: return
         // if it's below the horizon now, go to when it's best
         val r = ranked(key)
-        if (r != null && r.now.alt < 5) r.best?.let { choose(it.t) }
-        selected = key; opened = null; tab = Tab.SKY
+        if (r != null && (r.now.alt < 5 || !s.open.sees(r.now.alt, r.now.az))) r.best?.let { choose(it.t) }
+        selected = key; opened = null; shapingView = false; tab = Tab.SKY
         val v = s.find(key, s.snapshot(time))?.vec ?: t.vec
         sky.follow = false
         sky.aim(worldToAltAz(refracted(HOR2WORLD * (Ephemeris.Frame(time, s.site).toHor * v))), aimFov(t))

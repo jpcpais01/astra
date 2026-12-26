@@ -65,7 +65,7 @@ fun Modifier.timeDrag(span: LongRange, onTime: (Long) -> Unit, onEnd: () -> Unit
 
 /** Clouds, the Moon and, on a target's page, its height through one night */
 @Composable
-fun NightChart(night: Night, weather: Weather?, now: Long, modifier: Modifier = Modifier, height: Dp = 150.dp, altitudes: DoubleArray? = null, best: Long? = null, probe: Long? = null, label: String, onProbe: (Long?) -> Unit) {
+fun NightChart(night: Night, weather: Weather?, now: Long, modifier: Modifier = Modifier, height: Dp = 150.dp, altitudes: DoubleArray? = null, /** whether each sample is in the open part of the sky */ visible: ((Int) -> Boolean)? = null, best: Long? = null, probe: Long? = null, label: String, onProbe: (Long?) -> Unit) {
     val p = palette; val clock = LocalClock.current; val measure = rememberTextMeasurer(); val haptic = LocalHapticFeedback.current
     val span = remember(night) { night.span() }
     val hours = remember(night, weather) { generateSequence(span.first - span.first % HOUR) { it + HOUR }.takeWhile { it < span.last }.map { it to weather?.at(it + HOUR / 2)?.cloud }.toList() }
@@ -83,7 +83,10 @@ fun NightChart(night: Night, weather: Weather?, now: Long, modifier: Modifier = 
         }
         clipRect(0f, 0f, w, h) {
             curve(night, span, ::x, ::y, p.moon.copy(alpha = if (altitudes == null) 0.95f else 0.45f), if (altitudes == null) 1.8.dp.toPx() else 1.2.dp.toPx(), altitudes != null) { night.samples[it].moonAlt }
-            if (altitudes != null) curve(night, span, ::x, ::y, p.ink, 2.4.dp.toPx(), false) { altitudes[it] }
+            if (altitudes != null) {
+                if (visible != null) curve(night, span, ::x, ::y, p.ink4, 1.6.dp.toPx(), false) { altitudes[it] }
+                curve(night, span, ::x, ::y, p.ink, 2.4.dp.toPx(), false, visible) { altitudes[it] }
+            }
         }
         if (best != null && altitudes != null && best in span) {
             val i = ((best - night.start) / 600000f); val a = altitudes[i.toInt().coerceIn(0, altitudes.lastIndex)]
@@ -102,10 +105,10 @@ fun NightChart(night: Night, weather: Weather?, now: Long, modifier: Modifier = 
         if (probe != null && probe in span) drawLine(p.ink, Offset(x(probe), 0f), Offset(x(probe), h), 1.dp.toPx())
     }
 }
-private fun DrawScope.curve(n: Night, span: LongRange, x: (Long) -> Float, y: (Double) -> Float, c: Color, width: Float, dashed: Boolean, alt: (Int) -> Double) {
+private fun DrawScope.curve(n: Night, span: LongRange, x: (Long) -> Float, y: (Double) -> Float, c: Color, width: Float, dashed: Boolean, shown: ((Int) -> Boolean)? = null, alt: (Int) -> Double) {
     val path = Path(); var pen = false
     n.samples.forEachIndexed { i, s ->
-        if (s.t < span.first - 600000 || s.t > span.last + 600000 || alt(i) < -2) { pen = false; return@forEachIndexed }
+        if (s.t < span.first - 600000 || s.t > span.last + 600000 || alt(i) < -2 || shown?.invoke(i) == false) { pen = false; return@forEachIndexed }
         val yy = y(alt(i)) + if (alt(i) < 0) 6f else 0f
         if (pen) path.lineTo(x(s.t), yy) else path.moveTo(x(s.t), yy); pen = true
     }

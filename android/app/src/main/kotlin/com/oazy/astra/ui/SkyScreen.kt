@@ -45,6 +45,8 @@ import com.oazy.astra.AstraModel
 import com.oazy.astra.core.*
 import com.oazy.astra.core.Target
 import com.oazy.astra.gl.SkyFrame
+import com.oazy.astra.gl.SkyPhoto
+import com.oazy.astra.gl.SkyPhotos
 import com.oazy.astra.gl.SkyRenderer
 import com.oazy.astra.gl.SkyScene
 import com.oazy.astra.ui.SkyOverlay.draw
@@ -65,6 +67,7 @@ fun SkyScreen(m: AstraModel, active: Boolean) {
     var camera by remember { mutableStateOf<SkyCamera?>(null) }
     var layers by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope(); val photos = remember { SkyPhotos(m.net, scope, catalog, density) }
     val renderer = remember { SkyRenderer(context.assets, catalog, density) }
     val view = remember {
         GLSurfaceView(context).apply {
@@ -79,9 +82,9 @@ fun SkyScreen(m: AstraModel, active: Boolean) {
     }
 
     // the sky follows the clock: at once while scrubbing, and once a second when live
-    LaunchedEffect(active, s, m.domes) {
+    LaunchedEffect(active, s, m.domes, m.layers.light) {
         if (active) snapshotFlow { m.time }.collectLatest { t ->
-            val n = withContext(Dispatchers.Default) { SkyScene(s.snapshot(t), m.domes, s.sqm) }
+            val n = withContext(Dispatchers.Default) { SkyScene(s.snapshot(t, m.layers.light), m.domes, m.layers.light) }
             scene = n
             m.selected?.let { k -> s.find(k, n.snap)?.let { m.sky.track(worldToAltAz(refracted(n.world * it.vec))) } }
         }
@@ -91,50 +94,78 @@ fun SkyScreen(m: AstraModel, active: Boolean) {
         if (!active) return@LaunchedEffect
         // with animations turned off in the phone's settings the sky holds still
         val still = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        var last = 0L; var n = 0; var drawn: Any? = null
+        var last = 0L; var n = 0; var drawn: Any? = null; var moved = 0L; var seen = emptyList<SkyPhoto>()
         while (true) withFrameNanos { t ->
             val dt = if (last == 0L) 0.016 else ((t - last) / 1e9).coerceAtMost(0.1); last = t
             val moving = m.sky.moving; m.sky.step(dt)
             val sc = scene ?: return@withFrameNanos
-            val state = listOf(sc, m.layers, m.red, size)
+            n++; if (moving) moved = t
+            val c = m.sky.camera(size.width.toDouble(), size.height.toDouble())
+            if (!m.layers.deepSky) seen = emptyList() else if (moving || n % 10 == 0) seen = photos.choose(sc, c, m.selected, t - moved > 250000000L)
+            val state = listOf(sc, m.layers, m.red, size, m.open, seen)
             // at rest only the twinkling and drifting clouds change, and 20 frames a second is plenty for those
-            if (moving || state != drawn || !still && n++ % 3 == 0) {
-                val c = m.sky.camera(size.width.toDouble(), size.height.toDouble())
+            if (moving || state != drawn || seen.any { it.arriving } || !still && n % 3 == 0) {
                 if (moving || state != drawn || camera == null) camera = c
-                renderer.frame = SkyFrame(sc, c, m.layers, m.red); view.requestRender(); drawn = state
+                renderer.frame = SkyFrame(sc, c, m.layers, m.red, seen, m.open); view.requestRender(); drawn = state
             }
         }
     }
 
-    BackHandler(active && m.opened == null && (searching || m.selected != null)) { if (searching) searching = false else m.selected = null }
+    val shaping = m.shapingView
+    fun shaped() { m.keepView(); m.shapingView = false; m.sky.follow = false; m.sky.reset() }
+    BackHandler(active && m.opened == null && (searching || m.selected != null || shaping)) { if (shaping) shaped() else if (searching) searching = false else m.selected = null }
+    LaunchedEffect(shaping) { if (shaping) { val a = m.open.areas[0]; m.sky.follow = false; m.sky.aim(AltAz(35.0, wrap360(a.from + a.width / 2)), 85.0) } }
+    var panel by remember { mutableIntStateOf(0) }
     var top by remember { mutableStateOf(Rect.Zero) }; var bottom by remember { mutableStateOf(Rect.Zero) }
     Box(Modifier.fillMaxSize()) {
-        AndroidView({ view }, Modifier.fillMaxSize(), update = { v ->
+        // while the view is being shaped the sky takes the room above the panel, so its middle is where the phone points
+        val room = Modifier.fillMaxSize().padding(bottom = if (shaping) with(LocalDensity.current) { panel.toDp() } else 0.dp)
+        AndroidView({ view }, room, update = { v ->
             // beyond about 1080 pixels across the extra detail costs battery and shows nothing
             val w = size.width.toInt(); if (w > 1080) v.holder.setFixedSize(1080, (size.height * 1080 / size.width).toInt())
         })
         val measure = rememberTextMeasurer(256); val p = palette
         val chosen = m.selected?.let { k -> remember(k, s, m.time / 60000) { s.find(k, s.snapshot(m.time)) } }
-        Canvas(Modifier.fillMaxSize().onGloballyPositioned { size = Size(it.size.width.toFloat(), it.size.height.toFloat()) }.skyTouch(m.sky, { size.height },
-            onTap = { x, y -> val sc = scene; val c = camera; if (sc != null && c != null) m.selected = SkyOverlay.pick(catalog, sc, c, m.layers, x, y, density) },
+        Canvas(room.onGloballyPositioned { size = Size(it.size.width.toFloat(), it.size.height.toFloat()) }.skyTouch(m.sky, { size.height },
+            onTap = { x, y -> val sc = scene; val c = camera; if (sc != null && c != null && !m.shapingView) m.selected = SkyOverlay.pick(catalog, sc, c, m.layers, m.open, x, y, density) },
             onDouble = { x, y -> camera?.let { m.sky.zoomTo(worldToAltAz(it.unproject(x.toDouble(), y.toDouble())), 2.5) } },
         ).semantics { contentDescription = "Live sky. Drag to look around, pinch to zoom, tap an object to select it." }) {
             val sc = scene; val c = camera
-            if (sc != null && c != null) draw(catalog, sc, c, m.layers, p, measure, chosen, m.gear, listOf(top, bottom))
+            if (sc != null && c != null) draw(catalog, sc, c, m.layers, m.open, p, measure, chosen, m.gear, if (shaping) listOf(top, Rect(center, 16.dp.toPx())) else listOf(top, bottom))
+            if (shaping) {
+                val r = 13.dp.toPx()
+                drawCircle(p.sun, r, style = androidx.compose.ui.graphics.drawscope.Stroke(1.8.dp.toPx())); drawCircle(p.sun, 1.8.dp.toPx())
+            }
+        }
+        if (shaping) {
+            val aim = camera?.let { worldToAltAz(it.fwd) }
+            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).onGloballyPositioned { top = it.boundsInRoot() }, Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Box(Modifier.clip(Pill).background(p.glass).border(1.dp, p.line, Pill).padding(horizontal = 16.dp, vertical = 12.dp)) { T(aim?.let { "${fmt(it.az)}° ${azName(it.az)}, ${fmt(it.alt)}° up" } ?: " ", Type.strong, lines = 1) }
+                RoundButton(Icons.Phone, "Point the phone at the sky", on = m.sky.follow, glass = true) { m.sky.follow = !m.sky.follow }
+            }
+            ViewEditor(m, aim, Modifier.align(Alignment.BottomCenter).onGloballyPositioned { panel = it.size.height }, ::shaped)
+            return@Box
         }
 
         // top: search, where you're looking, layers and pointing
-        Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).onGloballyPositioned { top = it.boundsInRoot() }, Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).onGloballyPositioned { top = it.boundsInRoot() }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             RoundButton(Icons.Search, "Search", glass = true) { searching = true }
             Spacer(Modifier.width(8.dp))
             RoundButton(Icons.Layers, "What to show", glass = true) { layers = true }
             Column(Modifier.weight(1f).padding(horizontal = 6.dp).clip(Pill).clickable(onClickLabel = "Zoom out", role = Role.Button) { m.sky.reset() }.heightIn(min = 48.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                 val c = camera
-                if (c != null) { val a = worldToAltAz(c.fwd); T("${azName(a.az)}, ${fmt(a.alt)}° up", Type.strong, lines = 1); T("${fmt(c.fov, if (c.fov < 10) 1 else 0)}° view", Type.label, palette.ink2, lines = 1) }
+                if (c != null) { val a = worldToAltAz(c.fwd); T("${azName(a.az)}, ${fmt(a.alt)}°" + if (size.width / density < 350) "" else " up", Type.strong, lines = 1); T("${fmt(c.fov, if (c.fov < 10) 1 else 0)}° view", Type.label, palette.ink2, lines = 1) }
             }
             RoundButton(Icons.Night, "Night vision", on = m.red, glass = true) { m.nightVision(!m.red) }
             Spacer(Modifier.width(8.dp))
             RoundButton(Icons.Phone, "Point the phone at the sky", on = m.sky.follow, glass = true) { m.sky.follow = !m.sky.follow }
+        }
+        // what makes this sky differ from the real one, each a tap away from changing back
+        if (m.open.on || m.layers.light != SkyLight.REAL) Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(8.dp)) {
+            if (m.layers.light != SkyLight.REAL) Tag(LIGHT_NAMES[m.layers.light]!!, Icons.Close, "Back to the real sky") { m.choose(m.layers.copy(light = SkyLight.REAL)) }
+            if (m.open.on) Tag("My view", Icons.Skyline, "Change my view") { m.editView() }
+        }
         }
         // bottom: the selected object above the night's timeline, never over each other
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 10.dp).onGloballyPositioned { bottom = it.boundsInRoot() }, Arrangement.spacedBy(8.dp)) {
@@ -145,6 +176,12 @@ fun SkyScreen(m: AstraModel, active: Boolean) {
         if (layers) LayerSheet(m) { layers = false }
         if (searching) SkySearch(m, s) { searching = false }
     }
+}
+
+private val LIGHT_NAMES = mapOf(SkyLight.REAL to "Real sky", SkyLight.NO_CITY to "No city light", SkyLight.PERFECT to "Perfect sky")
+@Composable
+private fun Tag(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, action: String, onClick: () -> Unit) = Box(Modifier.clip(Pill).clickable(onClickLabel = action, role = Role.Button, onClick = onClick).padding(vertical = 6.dp)) {
+    Row(Modifier.clip(Pill).background(palette.glass).border(1.dp, palette.line, Pill).padding(horizontal = 12.dp, vertical = 7.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) { T(text, Type.label, lines = 1); Glyph(icon, null, size = 14.dp, tint = palette.ink2) }
 }
 
 /** One finger pans, two pinch, a tap selects and a double tap zooms in */
@@ -227,7 +264,7 @@ private fun SelectedCard(m: AstraModel, s: Session, key: String) {
             T(listOfNotNull(typeName(r.target).takeIf { r.target.kind != Kind.MOON }, magnitude(r.target.mag)?.let { "mag $it" }, r.target.a?.let { fmtSize(it) }).joinToString(" · "), Type.small, p.ink3, lines = 1)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    T(place(r.now.alt, r.now.az).replaceFirstChar { it.uppercase() } + (r.now.cloud?.takeIf { it > 0.4 && r.now.alt > 0 }?.let { ", ${fmt(it * 100)}% cloud" } ?: ""), Type.small, p.ink2, lines = 1)
+                    T(place(r.now.alt, r.now.az).replaceFirstChar { it.uppercase() } + (if (r.now.alt > 0 && !m.open.sees(r.now.alt, r.now.az)) ", outside your view" else r.now.cloud?.takeIf { it > 0.4 && r.now.alt > 0 }?.let { ", ${fmt(it * 100)}% cloud" } ?: ""), Type.small, p.ink2, lines = 1)
                     r.best?.let { T("Best at ${clock.time(it.t)}, ${fmt(it.alt)}° up", Type.small, p.ink2, lines = 1) }
                 }
                 GradeMark(r.now.verdict); Spacer(Modifier.width(10.dp)); Glyph(Icons.Next, null, size = 18.dp, tint = p.ink3)
@@ -235,18 +272,30 @@ private fun SelectedCard(m: AstraModel, s: Session, key: String) {
         }
     }
 }
-/** Centres the object with the gear's frame filling most of the view */
+/** Centres the object with the gear's frame filling most of the view; a second tap goes in close on the object itself */
 private fun scope(m: AstraModel, s: Session, key: String) {
     val n = s.snapshot(m.time); val t = s.find(key, n) ?: return; val g = m.gear
     val field = if (g.isImaging) g.field!!.h * 3.2 else if (g.optic.kind == OpticKind.EYE) 40.0 else g.magnifications.first().tfov * 2.4
+    val wide = clamp(kotlin.math.max(field, (t.a ?: 0.0) / 60 * 2.5), 0.5, 60.0)
+    val size = t.a?.div(60) ?: if (t.kind == Kind.PLANET || t.kind == Kind.MOON) (t.diam ?: 0.0) / 3600 else 0.0
+    val close = clamp(size * 3.2, 0.4, wide)
     m.sky.follow = false
-    m.sky.aim(worldToAltAz(refracted(HOR2WORLD * (n.frame.toHor * t.vec))), clamp(kotlin.math.max(field, (t.a ?: 0.0) / 60 * 2.5), 0.5, 60.0))
+    m.sky.aim(worldToAltAz(refracted(HOR2WORLD * (n.frame.toHor * t.vec))), if (size > 0 && m.sky.locked && kotlin.math.abs(m.sky.fov / wide - 1) < 0.05) close else wide)
 }
 
 @Composable
 private fun LayerSheet(m: AstraModel, onClose: () -> Unit) = Sheet("What to show", onClose) {
     val l = m.layers
     Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        Segments(listOf(SkyLight.REAL to "Real sky", SkyLight.NO_CITY to "No city light", SkyLight.PERFECT to "Perfect"), l.light) { m.choose(l.copy(light = it)) }
+        T(when (l.light) {
+            SkyLight.REAL -> "As it looks from your place."
+            SkyLight.NO_CITY -> "As if every town light were off."
+            SkyLight.PERFECT -> "No town light, moonlight, haze or cloud."
+        }, Type.small, palette.ink3, Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp))
+        Switch("My view", m.open.on, "Grays out what you can't see") { on -> if (on && m.myView == null) { onClose(); m.editView() } else m.useView(on) }
+        if (m.open.on) SolidButton("Edit my view", Modifier.fillMaxWidth().padding(vertical = 6.dp), Icons.Skyline, quiet = true) { onClose(); m.editView() }
+        Rule(Modifier.padding(vertical = 6.dp))
         Switch("Constellations", l.constellations) { m.choose(l.copy(constellations = it)) }
         Switch("Names", l.labels) { m.choose(l.copy(labels = it)) }
         Switch("Deep-sky objects", l.deepSky) { m.choose(l.copy(deepSky = it)) }

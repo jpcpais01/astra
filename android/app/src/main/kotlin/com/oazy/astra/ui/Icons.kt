@@ -52,6 +52,9 @@ object Icons {
     val Check by icon("M5 12.5l4.5 4.5L19 7.5")
     val Refresh by icon("M20 12a8 8 0 1 1-2.5-5.8", "M20 3.5v4h-4")
     val Down by icon("M6 9l6 6 6-6")
+    val Add by icon("M12 5v14", "M5 12h14")
+    val Remove by icon("M5 12h14")
+    val Skyline by icon("M3 19v-6h5V7h6v8h7v4", "M17 5.5v.01", "M20 9v.01")
     val Phone by icon("M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3z", "M11 18h2")
 }
 

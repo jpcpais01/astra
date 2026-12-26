@@ -1,12 +1,15 @@
 #include common
-in vec3 vColor; in float vI; in float vSize; in float vHalo;
+in vec3 vColor; in float vI; in float vCore; in float vGlow;
 void main(){
   vec2 p = gl_PointCoord * 2. - 1.;
-  float r = length(p) * 2.3 * (1. + vHalo); // in units of the core radius
-  float core = exp(-r*r*1.3);
-  float halo = exp(-r*1.25) * (0.12 + 0.18*vHalo) * clamp(vI - 0.5, 0., 1.5);
-  float spikes = (exp(-abs(p.x)*46.) + exp(-abs(p.y)*46.)) * exp(-r*0.55) * 0.14 * vHalo;
-  float a = (core + halo + spikes) * vI;
-  if (a < 0.002) discard;
-  fragColor = vec4(nightRed(vColor * a), 1.);
+  float edge = length(p); if (edge > 1.) discard;
+  float r = edge * (2.5 + 4.5*vGlow); // in core diameters
+  float core = exp(-r*r*3.6);
+  // light scattered in the eye and the air, faded out before the sprite ends
+  float glow = (0.10*exp(-r*2.1) + 0.055*exp(-r*0.75)) * vGlow * (1. - smoothstep(0.55, 1., edge));
+  // the middle of a bright star burns to white, its colour shows around it
+  vec3 c = mix(vColor, vec3(1.), 0.65 * core * smoothstep(0.6, 1.1, vI)) * core + vColor * glow;
+  c *= vI;
+  if (max(c.r, max(c.g, c.b)) < 0.003) discard;
+  fragColor = vec4(nightRed(c), 1.);
 }

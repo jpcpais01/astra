@@ -22,6 +22,8 @@ void main(){
     vec3 mw = pow(textureLod(uMW, vec2(uv.x, 1. - uv.y), 0.).rgb, vec3(2.2));
     // the map carries a grey floor of unresolved faint stars that the sky model already counts
     mw = max(mw - vec3(0.010), vec3(0.));
+    // too faint for full colour, to the eye
+    mw = mix(vec3(dot(mw, vec3(0.3, 0.55, 0.15))) * vec3(0.94, 0.98, 1.08), mw, 0.45);
     L += mw * uMWnl * ext;
   }
 
@@ -39,13 +41,15 @@ void main(){
     L = mix(L, cc * lit * shade, c);
   }
 
-  // ground: a soft silhouette of hills and trees, faintly lit by the sky and towns
-  float hz = horizonDeg(az) * D2R;
-  if (uGround > 0.5 && alt < hz) {
+  // ground: hazy distant hills behind darker near land, faintly lit by the sky and towns
+  if (uGround > 0.5 && alt < 5.*D2R) {
+    float px = max(fwidth(alt), 1e-5);
+    float hills = smoothstep(px, -px, alt - hillsDeg(az)*D2R), land = smoothstep(px, -px, alt - landDeg(az)*D2R);
     float lum = (uNatNL + uArtNL*1.4 + domeNL(az, 0.)*0.5 + uTwNL*0.25 + moonNL(vec3(d.x, 0.15, d.z))*0.15) * 0.035;
     vec3 gc = mix(vec3(0.35, 0.32, 0.45), vec3(0.7, 0.55, 0.42), clamp(uArtNL/(uArtNL+uNatNL+1.), 0., 1.));
-    float rim = smoothstep(hz - 0.6*D2R, hz, alt);
-    L = mix(gc * lum, L * 0.55, rim * 0.6);
+    vec3 haze = skyNL(normalize(vec3(d.x, 0.05, d.z)));
+    L = mix(L, haze * mix(0.16, 0.30, smoothstep(0., 2.*D2R, alt)), hills);
+    L = mix(L, mix(gc * lum, haze * 0.05, 0.5) * smoothstep(-0.6, 0., alt), land);
   } else if (alt < 0. && uGround < 0.5) {
     L *= 0.4;
   }

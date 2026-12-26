@@ -82,7 +82,7 @@ class SessionTest {
 
     @Test fun altitudeCurveMatchesFrame() {
         val s = session(lisbon, preset("dwarf3")); val t = catalog.dsos.first { it.messier == 42 }
-        val curve = s.altitudes(t)
+        val curve = s.path(t).map { it.alt }
         for (i in 0..144 step 12) assertEquals(Ephemeris.Frame(s.night.samples[i].t, lisbon).altAz(t.vec).alt, curve[i], 0.02)
     }
 
@@ -119,5 +119,20 @@ class SessionTest {
         assertEquals(20.0, w.at(1001800000L)!!.cloud, 1e-9)
         assertEquals(100.0, w.at(1001800000L)!!.jet!!, 1e-9)
         assertEquals(null, w.at(1L))
+    }
+
+    @Test fun openSkyJoinsAreas() {
+        // a tower to the south, lower roofs on both sides, and a window that crosses north
+        val o = OpenSky(true, listOf(Opening(140.0, 170.0, 10.0, 70.0), Opening(170.0, 190.0, 45.0, 70.0), Opening(350.0, 20.0, 30.0, 60.0)))
+        assertTrue(o.sees(20.0, 150.0)); assertTrue(!o.sees(20.0, 180.0)); assertTrue(o.sees(50.0, 180.0)); assertTrue(!o.sees(20.0, 200.0))
+        assertTrue(o.sees(40.0, 355.0)); assertTrue(o.sees(40.0, 5.0)); assertTrue(!o.sees(40.0, 25.0)); assertTrue(OpenSky(false).sees(1.0, 0.0))
+        // a dragged edge clicks onto its neighbour
+        assertEquals(170.0, o.turn(1, true, 172.5).areas[1].from, 0.0)
+        assertEquals(190.0, o.extended(1).areas.last().from, 0.0)
+        // targets are timed for when they cross the open part
+        val s = Session(lisbon, preset("dwarf3"), null, 18.0, Night(lisbon, LocalDate.of(2026, 12, 9)), catalog, o)
+        val orion = catalog.dsos.first { it.messier == 42 }; val b = s.rank(orion, s.snapshot(s.night.middle)).best!!
+        assertTrue(o.sees(b.alt, b.az))
+        val i = ((b.t - s.night.start) / 600000).toInt(); assertEquals(b.az, s.path(orion)[i].az, 4.0); assertEquals(b.alt, s.path(orion)[i].alt, 3.0)
     }
 }

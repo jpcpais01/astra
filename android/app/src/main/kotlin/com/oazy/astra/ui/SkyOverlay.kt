@@ -31,7 +31,7 @@ object SkyOverlay {
     /** How notable a deep-sky object is, as a magnitude: the lower, the earlier it shows while zooming in */
     private fun prominence(t: Target) = (t.mag ?: 9.0) - when (t.tier) { 1 -> 3.0; 2 -> 1.5; else -> 0.0 } - (if (t.messier != null) 1.0 else 0.0) + (if (t.common) 0.0 else 1.2)
 
-    fun marks(cat: Catalog, scene: SkyScene, cam: SkyCamera, layers: Layers, dp: Float): List<Mark> {
+    fun marks(cat: Catalog, scene: SkyScene, cam: SkyCamera, layers: Layers, open: OpenSky, dp: Float): List<Mark> {
         val out = ArrayList<Mark>()
         val floor = if (layers.ground) -0.002 else -1.0
         val back = scene.world.transposed(); val fwd = back * cam.fwd
@@ -40,7 +40,7 @@ object SkyOverlay {
         fun place(eq: V3): SkyCamera.Point? {
             if ((eq dot fwd) < edge) return null
             val w = refracted(scene.world * eq)
-            if (w.y < floor) return null
+            if (w.y < floor || open.on && !worldToAltAz(w).let { open.sees(it.alt, it.az) }) return null
             return cam.project(w)?.takeIf { it.x > -pad && it.y > -pad && it.x < cam.width + pad && it.y < cam.height + pad }
         }
         val snap = scene.snap
@@ -55,7 +55,8 @@ object SkyOverlay {
             val starLimit = min(1.7 + 3.4 * log10(max(1.0, 90 / cam.fov)) , 9.0)
             for (n in cat.namedStars) { if (n.mag > starLimit) continue; place(cat.stars.vec(n.i))?.let { out += Mark("star:${n.i}", it.x.toFloat(), it.y.toFloat(), 3 * dp, n.name!!, Kind.STAR, n.mag, star = true) } }
             if (layers.deepSky && snap.sun.alt < -9) {
-                val limit = 3.2 + 6.0 * log10(max(1.0, 90 / cam.fov))
+                // names fewer in a washed-out sky, unless zoomed in
+                val limit = 3.2 + 6.0 * log10(max(1.0, 90 / cam.fov)) - max(0.0, 5.6 - snap.nelm) * 1.1 * clamp((cam.fov - 10) / 40, 0.0, 1.0)
                 for (t in cat.dsos) {
                     val w = prominence(t)
                     if (w > limit) continue
@@ -67,10 +68,10 @@ object SkyOverlay {
     }
 
     /** What a tap at a point means: the nearest marked thing, else the nearest star */
-    fun pick(cat: Catalog, scene: SkyScene, cam: SkyCamera, layers: Layers, x: Float, y: Float, dp: Float): String? {
+    fun pick(cat: Catalog, scene: SkyScene, cam: SkyCamera, layers: Layers, open: OpenSky, x: Float, y: Float, dp: Float): String? {
         val reach = 30 * dp
         // glowing objects can be tapped even while too faint for a label
-        val best = marks(cat, scene, cam, layers, dp).minByOrNull { score(it, x, y, reach) }?.takeIf { score(it, x, y, reach) < 1.6 }
+        val best = marks(cat, scene, cam, layers, open, dp).minByOrNull { score(it, x, y, reach) }?.takeIf { score(it, x, y, reach) < 1.6 }
         if (best != null) return best.key
         val eq = scene.world.transposed() * cam.unproject(x.toDouble(), y.toDouble())
         if (layers.deepSky) cat.dsos.filter { DeepSkyGlow.glows(it) && angSep(it.vec, eq) < max((it.a ?: 1.0) / 120, reach * 0.6 / cam.pxPerDeg) && prominence(it) < 6 + 6 * log10(max(1.0, 90 / cam.fov)) }.minByOrNull { prominence(it) }?.let { return it.key }
@@ -85,7 +86,7 @@ object SkyOverlay {
 
     private val shadow = Shadow(Color.Black, blurRadius = 6f)
 
-    fun DrawScope.draw(cat: Catalog, scene: SkyScene, cam: SkyCamera, layers: Layers, p: Palette, measure: TextMeasurer, selected: Target?, gear: Gear, /** areas covered by controls */ taken: List<Rect>) {
+    fun DrawScope.draw(cat: Catalog, scene: SkyScene, cam: SkyCamera, layers: Layers, open: OpenSky, p: Palette, measure: TextMeasurer, selected: Target?, gear: Gear, /** areas covered by controls */ taken: List<Rect>) {
         val dp = density; val used = ArrayList(taken)
         fun label(text: String, x: Float, y: Float, style: TextStyle, center: Boolean = false, force: Boolean = false): Boolean {
             val l = measure.measure(text, style, softWrap = false, maxLines = 1)
@@ -102,19 +103,20 @@ object SkyOverlay {
             val q = cam.project(altAzToWorld(-1.6 - cam.fov * 0.012, i * 45.0)) ?: continue
             if (n.length == 1 || cam.fov < 95) label(n, q.x.toFloat(), q.y.toFloat(), (if (n.length == 1) Type.name else Type.small).copy(color = if (n.length == 1) p.ink else p.ink3, shadow = shadow), center = true)
         }
-        selected?.let { frame(scene, cam, it, gear, p, layers, used) { t, x, y, s -> label(t, x, y, s, center = true, force = true) } }
+        selected?.let { frame(scene, cam, it, gear, p, layers, used) { t, x, y, s -> if (taken.none { it.inflate(8 * dp).contains(Offset(x, y)) }) label(t, x, y, s, center = true, force = true) } }
 
-        val marks = marks(cat, scene, cam, layers, dp)
+        val marks = marks(cat, scene, cam, layers, open, dp)
         for (m in marks) {
             if (m.key == selected?.key || taken.any { it.contains(Offset(m.x, m.y)) }) continue
-            if (m.dso != null && m.radius < 26 * dp && !DeepSkyGlow.glows(m.dso) || m.dso != null && m.radius <= 5 * dp) drawCircle(p.grade(4).copy(alpha = 0.7f), 4.5f * dp, Offset(m.x, m.y), style = Stroke(1 * dp))
-            if (layers.labels) label(m.name, m.x + min(m.radius, 40 * dp) + 7 * dp, m.y, when { m.star -> star; m.dso != null -> deep; else -> planet })
+            val named = layers.labels && label(m.name, m.x + min(m.radius, 40 * dp) + 7 * dp, m.y, when { m.star -> star; m.dso != null -> deep; else -> planet })
+            // a small ring only where there is a name but nothing to see
+            if ((named || !layers.labels) && m.dso != null && (m.radius < 26 * dp && !DeepSkyGlow.glows(m.dso) || m.radius <= 5 * dp)) drawCircle(p.grade(4).copy(alpha = 0.55f), 3.5f * dp, Offset(m.x, m.y), style = Stroke(1 * dp))
         }
         if (layers.labels) for (m in scene.moonlets) if (cam.fov < 3) cam.project(refracted(scene.world * m.vec))?.let { label(m.name, it.x.toFloat() + 7 * dp, it.y.toFloat(), star) }
         if (layers.constellations && cam.fov > 22 && scene.snap.sun.alt < -4) for (c in cat.constellations.values) {
             if (c.rank > (if (cam.fov > 60) 1 else 2)) continue
             val w = scene.world * c.vec
-            if (w.y > 0.02) cam.project(w)?.let { label(c.name.uppercase(), it.x.toFloat(), it.y.toFloat(), Type.label.copy(color = p.ink4, letterSpacing = androidx.compose.ui.unit.TextUnit(0.14f, androidx.compose.ui.unit.TextUnitType.Em)), center = true) }
+            if (w.y > 0.02 && worldToAltAz(w).let { open.sees(it.alt, it.az) }) cam.project(w)?.let { label(c.name.uppercase(), it.x.toFloat(), it.y.toFloat(), Type.label.copy(color = p.ink4, letterSpacing = androidx.compose.ui.unit.TextUnit(0.14f, androidx.compose.ui.unit.TextUnitType.Em)), center = true) }
         }
     }
 
@@ -124,8 +126,8 @@ object SkyOverlay {
         val o = Offset(q.x.toFloat(), q.y.toFloat())
         val size = ((t.a ?: ((t.diam ?: 0.0) / 60)) / 120 * cam.pxPerDeg).toFloat()
         val r = max(15 * dp, size + 7 * dp)
-        // four short arcs
-        for (i in 0..3) drawArc(p.sun, 45f + i * 90 - 22, 44f, false, Offset(o.x - r, o.y - r), Size(r * 2, r * 2), style = Stroke(1.8f * dp))
+        // four short arcs, until it is large enough to speak for itself
+        if (size < 44 * dp) for (i in 0..3) drawArc(p.sun, 45f + i * 90 - 22, 44f, false, Offset(o.x - r, o.y - r), Size(r * 2, r * 2), style = Stroke(1.8f * dp))
         used += Rect(o, min(r, 24 * dp))
         if (layers.frame) {
             val f = g.field

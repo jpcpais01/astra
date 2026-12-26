@@ -9,12 +9,18 @@ import com.oazy.astra.core.Mount
 import com.oazy.astra.core.OPTICS
 import com.oazy.astra.core.Optic
 import com.oazy.astra.core.OpticKind
+import com.oazy.astra.core.OpenSky
+import com.oazy.astra.core.Opening
 import com.oazy.astra.core.Site
+import com.oazy.astra.core.SkyLight
+import com.oazy.astra.core.distanceKm
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class Layers(
     val constellations: Boolean = true, val labels: Boolean = true, val deepSky: Boolean = true, val planets: Boolean = true,
     val milkyWay: Boolean = true, val clouds: Boolean = true, val ground: Boolean = true, val grid: Boolean = false, val frame: Boolean = true,
+    val light: SkyLight = SkyLight.REAL,
 )
 
 /** Everything the app remembers between runs */
@@ -50,12 +56,28 @@ class Store(context: Context) {
             Layers(
                 j.optBoolean("constellations", d.constellations), j.optBoolean("labels", d.labels), j.optBoolean("deepSky", d.deepSky), j.optBoolean("planets", d.planets),
                 j.optBoolean("milkyWay", d.milkyWay), j.optBoolean("clouds", d.clouds), j.optBoolean("ground", d.ground), j.optBoolean("grid", d.grid), j.optBoolean("frame", d.frame),
+                SkyLight.entries.find { it.name == j.optString("light") } ?: d.light,
             )
         } ?: Layers()
         set(l) = put(
             "layers", "constellations" to l.constellations, "labels" to l.labels, "deepSky" to l.deepSky, "planets" to l.planets,
-            "milkyWay" to l.milkyWay, "clouds" to l.clouds, "ground" to l.ground, "grid" to l.grid, "frame" to l.frame,
+            "milkyWay" to l.milkyWay, "clouds" to l.clouds, "ground" to l.ground, "grid" to l.grid, "frame" to l.frame, "light" to l.light.name,
         )
+
+    /** What can be seen from each place, newest first */
+    private fun views() = runCatching { JSONArray(p.getString("views", "[]")).let { a -> (0 until a.length()).map(a::getJSONObject) } }.getOrDefault(emptyList())
+    // a new fix of the same garden lands a few metres off
+    private fun JSONObject.near(s: Site) = distanceKm(getDouble("lat"), getDouble("lon"), s.lat, s.lon) < 0.3
+    fun openSky(s: Site): OpenSky? = runCatching {
+        views().firstOrNull { it.near(s) }?.let { j ->
+            val a = j.getJSONArray("areas")
+            OpenSky(j.getBoolean("on"), (0 until a.length()).map { i -> a.getJSONArray(i).let { Opening(it.getDouble(0), it.getDouble(1), it.getDouble(2), it.getDouble(3)) } })
+        }
+    }.getOrNull()?.takeIf { it.areas.isNotEmpty() }
+    fun keep(s: Site, o: OpenSky) {
+        val v = JSONObject().put("lat", s.lat).put("lon", s.lon).put("on", o.on).put("areas", JSONArray(o.areas.map { JSONArray(listOf(it.from, it.to, it.low, it.high)) }))
+        p.edit { putString("views", JSONArray(listOf(v) + views().filterNot { it.near(s) }.take(29)).toString()) }
+    }
 
     var saved: Set<String>
         get() = p.getStringSet("saved", null)?.toSet() ?: emptySet()

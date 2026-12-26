@@ -143,6 +143,7 @@ private fun Highlights(m: AstraModel, s: Session) {
     Row(Modifier.clip(Pill).clickable(role = Role.Button) { m.tab = Tab.GEAR }.heightIn(min = 36.dp).padding(end = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         Glyph(Icons.Scope, null, size = 18.dp, tint = palette.ink3); T("With ${s.gear.name}", Type.small, palette.ink2, lines = 1); T("Change", Type.small, palette.ink3)
     }
+    if (s.open.on) T("Timed for when each one crosses your view", Type.small, palette.ink3)
     Spacer(Modifier.height(8.dp))
     if (m.highlights.isEmpty()) { Panel(Modifier.fillMaxWidth()) { T(if (m.ranked.isEmpty()) "Judging ${m.catalog?.planned?.size ?: ""} targets for this night." else "Nothing stands out with this gear. Try another night, or see all targets.", Type.body, palette.ink2) }; return }
     val snap = remember(s, m.time / 600000) { s.snapshot(m.time) }

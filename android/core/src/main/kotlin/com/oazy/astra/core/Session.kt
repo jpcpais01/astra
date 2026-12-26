@@ -31,12 +31,12 @@ class Night(val site: Site, val date: LocalDate) {
     val moonrise = Ephemeris.crossing(Body.Moon, site, start, true)
     val moonset = Ephemeris.crossing(Body.Moon, site, start, false)
 
-    class Sample(val t: Long, val sunAlt: Double, val moonAlt: Double, val lst: Double)
+    class Sample(val t: Long, val sunAlt: Double, val moon: AltAz, val lst: Double) { val moonAlt get() = moon.alt }
     /** every 10 minutes through the 24 hours */
     val samples: List<Sample> = List(145) { i ->
         val t = start + i * 10 * 60000L
         val f = Ephemeris.Frame(t, site)
-        Sample(t, f.altitude(Body.Sun), f.altitude(Body.Moon), f.lst)
+        Sample(t, f.altitude(Body.Sun), f.altAz(f.topocentric(Body.Moon).normalized()), f.lst)
     }
     private val lowestSun = samples.minBy { it.sunAlt }
     val middle get() = lowestSun.t
@@ -75,14 +75,19 @@ fun moonPhaseName(p: Double) = when {
 }
 
 /** Sky state at one instant */
-class Snapshot(val t: Long, val site: Site, weather: Weather?, val sqm: Double) {
+class Snapshot(val t: Long, val site: Site, weather: Weather?, siteSqm: Double, light: SkyLight = SkyLight.REAL) {
+    val sqm = if (light == SkyLight.REAL) siteSqm else NATURAL_SKY
+    private val perfect = light == SkyLight.PERFECT
     val frame = Ephemeris.Frame(t, site)
     val sun = frame.body(Body.Sun)
     val moon = frame.body(Body.Moon)
     val planets by lazy { PLANETS.map(frame::body) }
     val hour = weather?.at(t)
     val seeing = hour?.seeing ?: 1.8
-    val ctx = SkyContext(sqm, sun.alt, moon.alt, moon.az, moon.phaseAngle, extinctionK(site.elev, hour?.aod, hour?.humidity), (hour?.cloud ?: 0.0) / 100, seeing)
+    val ctx = SkyContext(
+        sqm, sun.alt, if (perfect) -90.0 else moon.alt, moon.az, moon.phaseAngle, if (perfect) extinctionK(site.elev, 0.03, null) else extinctionK(site.elev, hour?.aod, hour?.humidity),
+        if (perfect) 0.0 else (hour?.cloud ?: 0.0) / 100, seeing,
+    )
     val nelm get() = nelm(ctx.zenith)
 
     fun conditions(h: AltAz) = Conditions(ctx.brightnessAt(h.alt, h.az), ctx.k, seeing, h.alt, h.az, sun.alt, site.lat)
@@ -105,14 +110,14 @@ class Outlook(val date: LocalDate, val score: Int, val cloud: Double?, val moonL
     val grade get() = when { score >= 80 -> 5; score >= 62 -> 4; score >= 42 -> 2; score >= 22 -> 1; else -> 0 }
 }
 
-class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Double, val night: Night, private val catalog: Catalog) {
+class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Double, val night: Night, private val catalog: Catalog, /** what can be seen from the spot */ val open: OpenSky = OpenSky()) {
     /** Up to 17 instants spread over the observing window, with the full sky state at each */
     private val steps: List<Snapshot> by lazy {
         val w = night.window; val span = (w.last - w.first).coerceAtLeast(1)
         val n = (span / (45 * 60000L)).toInt().coerceIn(2, 16)
         (0..n).map { Snapshot(w.first + span * it / n, site, weather, sqm) }
     }
-    fun snapshot(t: Long) = Snapshot(t, site, weather, sqm)
+    fun snapshot(t: Long, light: SkyLight = SkyLight.REAL) = Snapshot(t, site, weather, sqm, light)
 
     private fun moment(t: Target, s: Snapshot): Moment {
         // the Moon and planets move against the stars, so take their place at that instant
@@ -123,7 +128,7 @@ class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Do
 
     fun rank(t: Target, now: Snapshot): Ranked {
         var best: Moment? = null; var bestValue = 0.0
-        val up = steps.map { it to asin(clamp((it.frame.toHor * t.vec).z, -1.0, 1.0)) * R2D }.filter { it.second >= 8 }
+        val up = steps.map { it to it.frame.altAz(t.vec) }.filter { (_, h) -> h.alt >= 8 && open.sees(h.alt, h.az) }.map { (s, h) -> s to h.alt }
         // for the thousands of minor objects, only the most promising moment is judged in full
         val minor = t.kind == Kind.DSO && t.tier == 0 && t.messier == null && !t.common
         val tries = if (minor) listOfNotNull(up.maxByOrNull { (s, alt) -> (min(alt, 60.0) + 20) * (1 - 0.7 * s.ctx.cloud) * if (s.moon.alt > 0) 1 - 0.3 * s.moon.phase else 1.0 }) else up
@@ -177,17 +182,17 @@ class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Do
 
     fun find(key: String, at: Snapshot): Target? = if (key.startsWith("planet:")) at.solarTargets().firstOrNull { it.key == key } else catalog.fixed(key)
 
-    /** Altitude through the night, one point per night sample */
-    fun altitudes(t: Target): DoubleArray {
-        if (t.body == Body.Moon) return DoubleArray(night.samples.size) { night.samples[it].moonAlt }
+    /** Where it goes through the night, one point per night sample */
+    fun path(t: Target): List<AltAz> {
+        if (t.body == Body.Moon) return night.samples.map { it.moon }
         // to of-date coordinates once, then rotate by sidereal time
         val f = Ephemeris.Frame(night.middle, site); val h = f.altAz(t.vec)
         val phi = site.lat * D2R; val alt = h.alt * D2R; val az = h.az * D2R
         val sinDec = clamp(sin(phi) * sin(alt) + cos(phi) * cos(alt) * cos(az), -1.0, 1.0); val dec = asin(sinDec)
         val ha0 = kotlin.math.atan2(-sin(az) * cos(alt), sin(alt) * cos(phi) - cos(alt) * cos(az) * sin(phi)) * R2D
-        return DoubleArray(night.samples.size) { i ->
-            val ha = (ha0 + wrap180(night.samples[i].lst - f.lst)) * D2R
-            asin(clamp(sin(phi) * sinDec + cos(phi) * cos(dec) * cos(ha), -1.0, 1.0)) * R2D
+        return night.samples.map { x ->
+            val ha = (ha0 + wrap180(x.lst - f.lst)) * D2R
+            AltAz(asin(clamp(sin(phi) * sinDec + cos(phi) * cos(dec) * cos(ha), -1.0, 1.0)) * R2D, wrap360(kotlin.math.atan2(-sin(ha) * cos(dec), sinDec * cos(phi) - cos(dec) * cos(ha) * sin(phi)) * R2D))
         }
     }
 
@@ -215,4 +220,4 @@ class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Do
 }
 
 /** Limiting magnitude of the sky view at a field of view: the naked eye, reaching deeper as you zoom in */
-fun zoomLimit(nelm: Double, fov: Double) = min(11.5, nelm + 2.4 * log10(max(1.0, 60 / fov)))
+fun zoomLimit(nelm: Double, fov: Double) = min(11.5, nelm + 3.4 * log10(max(1.0, 60 / fov)))
