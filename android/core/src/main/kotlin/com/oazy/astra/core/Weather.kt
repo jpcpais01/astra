@@ -15,8 +15,9 @@ class Hour(
 class Weather(val hours: List<Hour>, val elevation: Double, val tz: String, val fetched: Long) {
     fun at(t: Long): Hour? {
         if (hours.size < 2 || t < hours.first().t || t > hours.last().t) return null
-        val i = ((t - hours[0].t) / 3600000L).toInt().coerceIn(0, hours.size - 2)
-        val a = hours[i]; val b = hours[i + 1]; val f = clamp((t - a.t) / 3600000.0, 0.0, 1.0)
+        // by time, not by position: an hour may be missing from the forecast
+        val i = hours.binarySearchBy(t) { it.t }.let { if (it >= 0) it else -it - 2 }.coerceIn(0, hours.size - 2)
+        val a = hours[i]; val b = hours[i + 1]; val f = clamp((t - a.t).toDouble() / (b.t - a.t), 0.0, 1.0)
         fun l(p: (Hour) -> Double) = lerp(p(a), p(b), f)
         fun n(p: (Hour) -> Double?): Double? { val x = p(a); val y = p(b); return if (x == null || y == null) x ?: y else lerp(x, y, f) }
         return Hour(t, l { it.cloud }, l { it.low }, l { it.mid }, l { it.high }, l { it.temp }, l { it.humidity }, l { it.dew }, l { it.wind }, l { it.gust }, n { it.jet }, n { it.rain }, n { it.aod })
@@ -43,7 +44,7 @@ class Weather(val hours: List<Hour>, val elevation: Double, val tz: String, val 
                     col(h, "wind_gusts_10m", i) ?: 0.0, col(h, "wind_speed_250hPa", i), col(h, "precipitation_probability", i), aod[t],
                 )
             }
-            return Weather(hours, j.optDouble("elevation", 0.0).let { if (it.isNaN()) 0.0 else it }, j.optString("timezone", "UTC"), fetched)
+            return Weather(hours, j.optDouble("elevation", 0.0).let { if (it.isNaN()) 0.0 else it }, j.optString("timezone"), fetched)
         }
     }
 }

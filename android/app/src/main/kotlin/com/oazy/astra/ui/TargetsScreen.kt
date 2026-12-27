@@ -74,8 +74,8 @@ fun TargetsScreen(m: AstraModel) {
                 query.isNotBlank() -> "Nothing called “$query” in the catalogue."
                 s == null || m.ranked.isEmpty() -> "Judging every target for this night."
                 sort == Sort.SAVED -> "Save targets with the ribbon on their page, and they'll be listed here."
-                sort == Sort.NOW -> "Nothing here is well placed right now."
-                else -> "Nothing here is within reach of this gear tonight."
+                sort == Sort.NOW -> if (m.open.on) "Nothing here is in your view right now." else "Nothing here is well placed right now."
+                else -> if (m.open.on) "Nothing here crosses your view within reach of this gear tonight." else "Nothing here is within reach of this gear tonight."
             }
             Box(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 70.dp), contentAlignment = Alignment.Center) { T(text, Type.body.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), palette.ink3) }
         } else LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)) {

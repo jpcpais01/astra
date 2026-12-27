@@ -21,6 +21,7 @@ private val CREDITS = listOf(
     "Planets" to "Solar System Scope (solarsystemscope.com), CC BY 4.0",
     "Milky Way" to "NASA/Goddard Space Flight Center Scientific Visualization Studio. Gaia DR2: ESA/Gaia/DPAC.",
     "Towns" to "GeoNames, CC BY 4.0",
+    "Time zones" to "tz-lookup, CC0, from Timezone Boundary Builder and OpenStreetMap, ODbL",
     "Positions" to "Astronomy Engine by Don Cross, MIT",
     "DWARF 3 figures" to "Published by DWARFLAB. Astra is not affiliated with DWARFLAB.",
     "Typefaces" to "Instrument Serif and Outfit, SIL Open Font License 1.1",

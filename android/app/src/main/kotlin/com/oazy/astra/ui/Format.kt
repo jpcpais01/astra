@@ -18,6 +18,8 @@ class Clock(context: android.content.Context, private val zone: ZoneId) {
     fun time(t: Long): String = f.format(Instant.ofEpochMilli(t).atZone(zone))
     fun hour(t: Long): String = h.format(Instant.ofEpochMilli(t).atZone(zone))
     fun at(t: Long) = Instant.ofEpochMilli(t).atZone(zone)
+    /** whether the phone is on a different time from the place */
+    fun away(t: Long) = Instant.ofEpochMilli(t).let { zone.rules.getOffset(it) != ZoneId.systemDefault().rules.getOffset(it) }
     fun range(r: LongRange) = "${time(r.first)} to ${time(r.last)}"
 }
 val LocalClock = staticCompositionLocalOf<Clock> { error("no clock") }

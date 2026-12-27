@@ -140,7 +140,7 @@ class AstraModel(app: Application) : AndroidViewModel(app) {
     /** a forecast also tells us the place's time zone and height */
     private fun adopt(w: Weather) {
         val s = site ?: return
-        val t = s.copy(tz = w.tz, elev = if (s.elev == 0.0) w.elevation else s.elev)
+        val t = s.copy(tz = w.tz.ifEmpty { s.tz }, elev = if (s.elev == 0.0) w.elevation else s.elev)
         if (t != s) { site = t; store.site = t; retime() }
         weather = w
     }

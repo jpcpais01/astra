@@ -4,7 +4,6 @@ package com.oazy.astra.core
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZoneOffset
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
@@ -17,8 +16,8 @@ import kotlin.math.sin
 
 const val HOUR = 3600000L
 
-/** The site's clock: its real time zone when known, otherwise solar time to the nearest hour */
-val Site.zone: ZoneId get() = tz?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneOffset.ofHours((lon / 15).roundToInt().coerceIn(-12, 14))
+/** The site's clock, summer and winter time included */
+val Site.zone: ZoneId get() = tz?.let(TimeZones::zone) ?: TimeZones.at(lat, lon)
 fun Site.nightDate(t: Long): LocalDate = Instant.ofEpochMilli(t).atZone(zone).minusHours(12).toLocalDate()
 
 /** One night, from local noon to the next noon */
@@ -101,7 +100,7 @@ fun bodyTarget(b: BodyState) = Target(
 )
 
 class Moment(val t: Long, val alt: Double, val az: Double, val verdict: Verdict, /** 0..1 or null without a forecast */ val cloud: Double?)
-class Ranked(val target: Target, val now: Moment, val best: Moment?, /** ordering for tonight's list */ val pick: Double) {
+class Ranked(val target: Target, val now: Moment, val best: Moment?, /** ordering for tonight's list */ val pick: Double, /** minutes it spends in the open part of the sky, when that is limited */ val minutes: Int? = null) {
     val key get() = target.key
 }
 
@@ -111,34 +110,40 @@ class Outlook(val date: LocalDate, val score: Int, val cloud: Double?, val moonL
 }
 
 class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Double, val night: Night, private val catalog: Catalog, /** what can be seen from the spot */ val open: OpenSky = OpenSky()) {
-    /** Up to 17 instants spread over the observing window, with the full sky state at each */
+    /** Instants spread over the observing window, with the full sky state at each: closer together when a target may only cross a gap */
     private val steps: List<Snapshot> by lazy {
         val w = night.window; val span = (w.last - w.first).coerceAtLeast(1)
-        val n = (span / (45 * 60000L)).toInt().coerceIn(2, 16)
+        val n = if (open.on) (span / STEP).toInt().coerceIn(2, 96) else (span / (45 * 60000L)).toInt().coerceIn(2, 16)
         (0..n).map { Snapshot(w.first + span * it / n, site, weather, sqm) }
     }
     fun snapshot(t: Long, light: SkyLight = SkyLight.REAL) = Snapshot(t, site, weather, sqm, light)
 
-    private fun moment(t: Target, s: Snapshot): Moment {
+    private val gears = java.util.concurrent.ConcurrentHashMap<Int, Gear>()
+    /** the same kit, with no more exposure time than the target spends in view */
+    private fun within(minutes: Int?) = if (minutes == null || !gear.isImaging || minutes >= gear.minutes) gear else gears.getOrPut(minutes) { gear.copy(minutes = minutes.coerceAtLeast(1)) }
+
+    private fun moment(t: Target, s: Snapshot, minutes: Int?): Moment {
         // the Moon and planets move against the stars, so take their place at that instant
         val live = t.body?.let { b -> bodyTarget(if (b == Body.Moon) s.moon else s.planets.first { it.body == b }) } ?: t
         val h = s.frame.altAz(live.vec)
-        return Moment(s.t, h.alt, h.az, evaluate(live, gear, s.conditions(h)), s.hour?.let { it.cloud / 100 })
+        val seen = evaluate(live, within(minutes), s.conditions(h))
+        return Moment(s.t, h.alt, h.az, if (h.alt < 0 || open.sees(h.alt, h.az)) seen else Verdict(0, listOf("Outside your view"), seen.detail, seen.margin), s.hour?.let { it.cloud / 100 })
     }
 
     fun rank(t: Target, now: Snapshot): Ranked {
         var best: Moment? = null; var bestValue = 0.0
-        val up = steps.map { it to it.frame.altAz(t.vec) }.filter { (_, h) -> h.alt >= 8 && open.sees(h.alt, h.az) }.map { (s, h) -> s to h.alt }
+        val up = steps.map { it to it.frame.altAz(if (t.body == Body.Moon) it.moon.vec else t.vec) }.filter { (_, h) -> h.alt >= 8 && open.sees(h.alt, h.az) }.map { (s, h) -> s to h.alt }
         // for the thousands of minor objects, only the most promising moment is judged in full
         val minor = t.kind == Kind.DSO && t.tier == 0 && t.messier == null && !t.common
-        val tries = if (minor) listOfNotNull(up.maxByOrNull { (s, alt) -> (min(alt, 60.0) + 20) * (1 - 0.7 * s.ctx.cloud) * if (s.moon.alt > 0) 1 - 0.3 * s.moon.phase else 1.0 }) else up
+        val minutes = if (open.on) (up.size * STEP / 60000).toInt() else null
+        val tries = if (minor) listOfNotNull(up.maxByOrNull { (s, alt) -> (min(alt, 60.0) + 20) * (1 - 0.7 * s.ctx.cloud) * if (s.moon.alt > 0) 1 - 0.3 * s.moon.phase else 1.0 }) else if (up.size > 17) List(17) { up[it * (up.size - 1) / 16] } else up
         for ((s, alt) in tries) {
-            val m = moment(t, s)
+            val m = moment(t, s, minutes)
             // prefer clear and high: the same grade is worth more nearer the zenith
             val value = (m.verdict.score + alt * 0.06) * (1 - 0.7 * (m.cloud ?: 0.0)) + 0.01
             if (value > bestValue) { bestValue = value; best = m }
         }
-        return Ranked(t, moment(t, now), best, best?.let { pick(t, it) } ?: -1.0)
+        return Ranked(t, moment(t, now, minutes), best, best?.let { pick(t, it) } ?: -1.0, minutes)
     }
 
     /** A show-piece ordering: how good it will look, how sought-after it is and how well it fits the frame */
@@ -164,7 +169,7 @@ class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Do
 
 
     /** Re-judges the current moment only; the night's best times stay as they are */
-    fun refresh(all: List<Ranked>, now: Snapshot): List<Ranked> = all.map { Ranked(it.target, moment(it.target, now), it.best, it.pick) }
+    fun refresh(all: List<Ranked>, now: Snapshot): List<Ranked> = all.map { Ranked(it.target, moment(it.target, now, it.minutes), it.best, it.pick, it.minutes) }
 
     /** The best few, kept varied: no more than three of a type, and never two in the same patch of sky */
     fun highlights(all: List<Ranked>, count: Int): List<Ranked> {
@@ -196,7 +201,22 @@ class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Do
         }
     }
 
+    /** When a target on this [path] is in the open part of the sky during the observing hours, to the minute */
+    fun inView(path: List<AltAz>): List<LongRange> {
+        val out = ArrayList<LongRange>(); var from: Long? = null
+        for (k in 0..(path.size - 1) * 10) {
+            val i = min(k / 10, path.size - 2); val f = k / 10.0 - i; val t = night.start + k * 60000L
+            val alt = lerp(path[i].alt, path[i + 1].alt, f); val az = path[i].az + wrap180(path[i + 1].az - path[i].az) * f
+            val seen = t in night.window && alt >= 8 && open.sees(alt, az)
+            if (seen && from == null) from = t
+            if (!seen && from != null) { out += from!!..t; from = null }
+        }
+        from?.let { out += it..night.end }
+        return out
+    }
+
     companion object {
+        private const val STEP = 15 * 60000L
         fun outlook(night: Night, weather: Weather?): Outlook {
             val dark = night.samples.filter { it.t in night.window }.ifEmpty { listOf(night.samples[night.samples.size / 2]) }
             val hours = dark.map { weather?.at(it.t) }

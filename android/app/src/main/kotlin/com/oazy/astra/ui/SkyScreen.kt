@@ -116,7 +116,7 @@ fun SkyScreen(m: AstraModel, active: Boolean) {
     BackHandler(active && m.opened == null && (searching || m.selected != null || shaping)) { if (shaping) shaped() else if (searching) searching = false else m.selected = null }
     LaunchedEffect(shaping) { if (shaping) { val a = m.open.areas[0]; m.sky.follow = false; m.sky.aim(AltAz(35.0, wrap360(a.from + a.width / 2)), 85.0) } }
     var panel by remember { mutableIntStateOf(0) }
-    var top by remember { mutableStateOf(Rect.Zero) }; var bottom by remember { mutableStateOf(Rect.Zero) }
+    var top by remember { mutableStateOf(Rect.Zero) }; var tags by remember { mutableStateOf(Rect.Zero) }; var bottom by remember { mutableStateOf(Rect.Zero) }
     Box(Modifier.fillMaxSize()) {
         // while the view is being shaped the sky takes the room above the panel, so its middle is where the phone points
         val room = Modifier.fillMaxSize().padding(bottom = if (shaping) with(LocalDensity.current) { panel.toDp() } else 0.dp)
@@ -127,11 +127,16 @@ fun SkyScreen(m: AstraModel, active: Boolean) {
         val measure = rememberTextMeasurer(256); val p = palette
         val chosen = m.selected?.let { k -> remember(k, s, m.time / 60000) { s.find(k, s.snapshot(m.time)) } }
         Canvas(room.onGloballyPositioned { size = Size(it.size.width.toFloat(), it.size.height.toFloat()) }.skyTouch(m.sky, { size.height },
-            onTap = { x, y -> val sc = scene; val c = camera; if (sc != null && c != null && !m.shapingView) m.selected = SkyOverlay.pick(catalog, sc, c, m.layers, m.open, x, y, density) },
+            onTap = { x, y -> val sc = scene; val c = camera; if (sc != null && c != null && !m.shapingView) {
+                val key = SkyOverlay.pick(catalog, sc, c, m.layers, m.open, m.saved, x, y, density)
+                val figure = key?.takeIf { it.startsWith("con:") }?.let { catalog.constellations[it.drop(4)] }
+                // a constellation's name brings it to the middle
+                if (figure != null) m.sky.zoomTo(worldToAltAz(sc.world * figure.vec), kotlin.math.max(1.0, m.sky.fov / 50)) else m.selected = key
+            } },
             onDouble = { x, y -> camera?.let { m.sky.zoomTo(worldToAltAz(it.unproject(x.toDouble(), y.toDouble())), 2.5) } },
         ).semantics { contentDescription = "Live sky. Drag to look around, pinch to zoom, tap an object to select it." }) {
             val sc = scene; val c = camera
-            if (sc != null && c != null) draw(catalog, sc, c, m.layers, m.open, p, measure, chosen, m.gear, if (shaping) listOf(top, Rect(center, 16.dp.toPx())) else listOf(top, bottom))
+            if (sc != null && c != null) draw(catalog, sc, c, m.layers, m.open, m.saved, p, measure, chosen, m.gear, if (shaping) listOf(top, Rect(center, 16.dp.toPx())) else listOfNotNull(top, bottom, tags.takeIf { m.open.on || m.layers.light != SkyLight.REAL }))
             if (shaping) {
                 val r = 13.dp.toPx()
                 drawCircle(p.sun, r, style = androidx.compose.ui.graphics.drawscope.Stroke(1.8.dp.toPx())); drawCircle(p.sun, 1.8.dp.toPx())
@@ -148,8 +153,8 @@ fun SkyScreen(m: AstraModel, active: Boolean) {
         }
 
         // top: search, where you're looking, layers and pointing
-        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).onGloballyPositioned { top = it.boundsInRoot() }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth().onGloballyPositioned { top = it.boundsInRoot() }, Arrangement.SpaceBetween, Alignment.CenterVertically) {
             RoundButton(Icons.Search, "Search", glass = true) { searching = true }
             Spacer(Modifier.width(8.dp))
             RoundButton(Icons.Layers, "What to show", glass = true) { layers = true }
@@ -162,7 +167,7 @@ fun SkyScreen(m: AstraModel, active: Boolean) {
             RoundButton(Icons.Phone, "Point the phone at the sky", on = m.sky.follow, glass = true) { m.sky.follow = !m.sky.follow }
         }
         // what makes this sky differ from the real one, each a tap away from changing back
-        if (m.open.on || m.layers.light != SkyLight.REAL) Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(8.dp)) {
+        if (m.open.on || m.layers.light != SkyLight.REAL) Row(Modifier.padding(top = 2.dp).onGloballyPositioned { tags = it.boundsInRoot() }, Arrangement.spacedBy(8.dp)) {
             if (m.layers.light != SkyLight.REAL) Tag(LIGHT_NAMES[m.layers.light]!!, Icons.Close, "Back to the real sky") { m.choose(m.layers.copy(light = SkyLight.REAL)) }
             if (m.open.on) Tag("My view", Icons.Skyline, "Change my view") { m.editView() }
         }
@@ -311,11 +316,11 @@ private fun LayerSheet(m: AstraModel, onClose: () -> Unit) = Sheet("What to show
 @Composable
 private fun SkySearch(m: AstraModel, s: Session, onClose: () -> Unit) {
     var query by remember { mutableStateOf("") }
-    val found by produceState<List<Pair<Target, Double>>>(emptyList(), query, s) {
+    val found by produceState<List<Pair<Target, AltAz>>>(emptyList(), query, s) {
         delay(80); val f = fold(query)
         value = withContext(Dispatchers.Default) {
             val n = s.snapshot(m.time); val solar = n.solarTargets()
-            (if (f.isEmpty()) solar.filter { (it.mag ?: 9.0) < 2.5 } + m.highlights.map { it.target }.filter { it.body == null } else solar.filter { it.fold.contains(f) } + (m.catalog?.search(query, 30) ?: emptyList())).map { it to n.frame.altAz(it.vec).alt }
+            (if (f.isEmpty()) solar.filter { (it.mag ?: 9.0) < 2.5 } + m.highlights.map { it.target }.filter { it.body == null } else solar.filter { it.fold.contains(f) } + (m.catalog?.search(query, 30) ?: emptyList())).map { it to n.frame.altAz(it.vec) }
         }
     }
     Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}.statusBarsPadding().padding(top = 8.dp)) {
@@ -323,7 +328,7 @@ private fun SkySearch(m: AstraModel, s: Session, onClose: () -> Unit) {
             RoundButton(Icons.Back, "Back", onClick = onClose); Field(query, "Find in the sky", icon = Icons.Search) { query = it }
         }
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
-            items(found.size) { i -> val (t, alt) = found[i]; Choice(t.name, "${typeName(t)} · " + if (alt > 0) "${fmt(alt)}° up now" else "below the horizon now", false) { onClose(); m.showInSky(t.key) } }
+            items(found.size) { i -> val (t, h) = found[i]; Choice(t.name, "${typeName(t)} · " + if (h.alt > 0) "${fmt(h.alt)}° up now" + (if (m.open.sees(h.alt, h.az)) "" else ", outside your view") else "below the horizon now", false) { onClose(); m.showInSky(t.key) } }
         }
     }
 }

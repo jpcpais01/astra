@@ -46,6 +46,20 @@ class SessionTest {
     }
     private fun hm(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(lisbon.zone).let { "%02d:%02d".format(it.hour, it.minute) }
 
+    @Test fun summerAndWinterTime() {
+        // a place picked from the list, with no forecast yet to say what its time zone is
+        val s = Site(38.7223, -9.1393, 50.0, "Lisbon", "PT")
+        fun at(site: Site, t: Long) = java.time.Instant.ofEpochMilli(t).atZone(site.zone).toLocalTime()
+        fun near(h: Int, m: Int, t: java.time.LocalTime) = assertTrue("$t", abs(t.toSecondOfDay() / 60 - (h * 60 + m)) <= 2)
+        near(17, 18, at(s, Night(s, LocalDate.of(2026, 12, 21)).sunset!!)); near(21, 5, at(s, Night(s, LocalDate.of(2026, 6, 21)).sunset!!))
+        // the night the clocks go forward: sunset in winter time, sunrise in summer time
+        val change = Night(s, LocalDate.of(2027, 3, 27)); near(18, 55, at(s, change.sunset!!)); near(7, 28, at(s, change.sunrise!!))
+        assertEquals(LocalDate.of(2027, 3, 27), s.nightDate(change.sunrise!!))
+        for ((lat, lon, z) in listOf(Triple(37.74, -25.67, "Atlantic/Azores"), Triple(32.65, -16.91, "Atlantic/Madeira"), Triple(41.15, -8.61, "Europe/Lisbon"), Triple(40.42, -3.70, "Europe/Madrid"), Triple(-23.55, -46.63, "America/Sao_Paulo"), Triple(-33.87, 151.21, "Australia/Sydney"), Triple(28.61, 77.21, "Asia/Kolkata")))
+            assertEquals(z, TimeZones.name(lat, lon))
+        assertEquals("Europe/Madrid", s.copy(tz = "Europe/Madrid").zone.id); assertEquals("Europe/Lisbon", s.copy(tz = "Not/AZone").zone.id)
+    }
+
     @Test fun lightPollution() {
         assertTrue(bortle(lp.sqm(lisbon.lat, lisbon.lon)) >= 7)
         assertTrue(bortle(lp.sqm(alentejo.lat, alentejo.lon)) <= 4)
@@ -119,6 +133,9 @@ class SessionTest {
         assertEquals(20.0, w.at(1001800000L)!!.cloud, 1e-9)
         assertEquals(100.0, w.at(1001800000L)!!.jet!!, 1e-9)
         assertEquals(null, w.at(1L))
+        // a missing hour doesn't shift the ones after it
+        val gap = Weather.parse("""{"hourly":{"time":[1000000,1003600,1007200,1010800],"cloud_cover":[10,null,30,50]}}""", null, 0)
+        assertEquals(50.0, gap.at(1010800000L)!!.cloud, 1e-9); assertEquals(20.0, gap.at(1003600000L)!!.cloud, 1e-9)
     }
 
     @Test fun openSkyJoinsAreas() {
@@ -133,6 +150,11 @@ class SessionTest {
         val s = Session(lisbon, preset("dwarf3"), null, 18.0, Night(lisbon, LocalDate.of(2026, 12, 9)), catalog, o)
         val orion = catalog.dsos.first { it.messier == 42 }; val b = s.rank(orion, s.snapshot(s.night.middle)).best!!
         assertTrue(o.sees(b.alt, b.az))
+        // and judged by it at any moment, with no more exposure than the time in view
+        val late = s.night.samples.first { x -> s.path(orion)[((x.t - s.night.start) / 600000).toInt()].let { it.alt > 20 && !o.sees(it.alt, it.az) } }
+        assertEquals(0, s.rank(orion, s.snapshot(late.t)).now.verdict.grade)
+        val seen = s.inView(s.path(orion)); assertTrue(seen.any { b.t in it })
+        assertEquals(seen.sumOf { it.last - it.first } / 60000.0, s.rank(orion, s.snapshot(b.t)).minutes!!.toDouble(), 20.0)
         val i = ((b.t - s.night.start) / 600000).toInt(); assertEquals(b.az, s.path(orion)[i].az, 4.0); assertEquals(b.alt, s.path(orion)[i].alt, 3.0)
     }
 }

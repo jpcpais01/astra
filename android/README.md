@@ -33,7 +33,13 @@ Raise `versionCode` in `app/build.gradle.kts` for every release.
 - "My view" (`core/OpenSky.kt`, `ui/ViewEditor.kt`) is a list of areas joined into one skyline. It is saved per place,
   grays out the rest of the sky, and targets are timed for when they cross it.
 - "No city light" and "Perfect" change only how the sky is drawn. Targets are always judged for the real sky.
+- Saved targets always show their dot and name, at any zoom and outside "My view". Tapping a name selects its object.
 - Zooming in on a galaxy, nebula or cluster fetches its DSS2 photograph from CDS Strasbourg (`gl/SkyPhotos.kt`).
+
+## Times
+
+Every time is shown in the place's own time zone, summer and winter time included. `core/TimeZones.kt` finds the zone
+from the coordinates without a network, and the phone supplies the clock-change rules.
 
 ## Gear facts
 
@@ -44,4 +50,5 @@ The 15 s limit in alt-az mode is an estimate based on field rotation, not a publ
 
 Data and image credits are listed in the app (Tonight, info button) and in `public/tex/CREDITS.md`. The planet
 theory in `core` is derived from Astronomy Engine (MIT, © Don Cross). Instrument Serif and Outfit are under the
-SIL Open Font License 1.1.
+SIL Open Font License 1.1. The time zone table in `core/src/main/resources` is
+[tz-lookup](https://www.npmjs.com/package/@photostructure/tz-lookup) 11.8.0 (CC0).

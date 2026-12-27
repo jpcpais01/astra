@@ -44,8 +44,9 @@ fun TargetScreen(m: AstraModel, key: String) {
                 if (b != null) {
                     T("Best at ${clock.time(b.t)}, ${place(b.alt, b.az)}." + if ((b.cloud ?: 0.0) > 0.5) " Clouds are likely then." else "", Type.body, palette.ink2, Modifier.padding(top = 4.dp))
                     b.verdict.notes.forEach { T("$it.", Type.small, palette.ink3, Modifier.padding(top = 2.dp)) }
-                } else T(if (s.open.on) "It never crosses the part of the sky you marked as your view on this night." else "It stays too low to observe from here on this night.", Type.body, palette.ink2, Modifier.padding(top = 4.dp))
+                } else T(if (s.open.on) "It doesn't spend any useful time in the sky you marked as your view on this night." else "It stays too low to observe from here on this night.", Type.body, palette.ink2, Modifier.padding(top = 4.dp))
 
+                if (s.open.on && b != null) seen(s, t).takeIf { it.isNotEmpty() }?.let { v -> T("In your view ${v.joinToString(" and ") { "from ${clock.range(it)}" }}.", Type.body, palette.ink2, Modifier.padding(top = 4.dp)) }
                 HeightCard(m, s, r)
                 if (t.kind != Kind.STAR) if (s.gear.isImaging) Shoot(m, s, r) else Look(s, r)
                 Heading("Details", Modifier.padding(top = 18.dp))
@@ -61,6 +62,9 @@ fun TargetScreen(m: AstraModel, key: String) {
         }
     }
 }
+
+@Composable
+private fun seen(s: Session, t: Target) = remember(s, t.key) { s.inView(s.path(t)).filter { it.last - it.first >= 5 * 60000L } }
 
 /** What the gear sees: the photograph with the sensor or eyepiece field drawn to scale */
 @Composable
@@ -128,12 +132,14 @@ private fun Shoot(m: AstraModel, s: Session, r: Ranked) {
     val (sub, limit) = g.maxSub(s.site.lat, at.alt, at.az); val solar = t.kind != Kind.DSO
     Heading("How to shoot it", Modifier.padding(top = 18.dp))
     if (!solar) { Segments(listOf(30 to "30 min", 60 to "1 h", 120 to "2 h", 240 to "4 h"), g.minutes) { m.choose(g.copy(minutes = it)) }; Spacer(Modifier.height(6.dp)) }
+    val open = if (s.open.on) (seen(s, t).sumOf { it.last - it.first } / 60000).toInt() else Int.MAX_VALUE
     val rows = buildList {
+        if (open < g.minutes && !solar) add("Time in view" to "${fmtHours(open / 60.0)}, less than the time you planned")
         g.smart?.let { sm -> filterFor(t, sm)?.let { add("Filter" to "${it.name}. ${it.note}.") } }
         if (solar) add("Method" to if (t.kind == Kind.MOON) "Very short exposures, stacked. Lower the gain until the bright limb keeps its detail." else "Record a short video and stack the sharpest frames.")
         else {
             val e = if (sub < 5) fmt(sub, 1) else fmt(sub)
-            add("Exposures" to "${max(1, (g.minutes * 60 / sub).toInt())} × $e s" + if (g.smart != null && g.mount == Mount.EQ) " in EQ mode" else "")
+            add("Exposures" to "${max(1, (min(g.minutes, open) * 60 / sub).toInt())} × $e s" + if (g.smart != null && g.mount == Mount.EQ) " in EQ mode" else "")
             if (g.mount == Mount.GOTO || !g.mount.tracks) add("Exposure limit" to "$e s, set by $limit")
             val (w, h) = mosaic(t, g.field!!)
             add("Framing" to if (w * h > 1) "$w × $h mosaic with 15% overlap" else "Fits in one frame, filling ${(min(1.0, (t.a ?: 1.0) / 60 / g.field!!.w) * 100).roundToInt()}% of its width")
@@ -150,7 +156,7 @@ private fun Look(s: Session, r: Ranked) {
 }
 
 private fun facts(m: AstraModel, t: Target, r: Ranked, snap: Snapshot) = buildList {
-    add("Now" to place(r.now.alt, r.now.az).replaceFirstChar { it.uppercase() })
+    add("Now" to place(r.now.alt, r.now.az).replaceFirstChar { it.uppercase() } + if (r.now.alt > 0 && !m.open.sees(r.now.alt, r.now.az)) ", outside your view" else "")
     magnitude(t.mag)?.let { add("Magnitude" to it) }
     if (t.a != null) add("Size" to if (t.b != null && t.b != t.a) "${fmtSize(t.a)} × ${fmtSize(t.b)}" else fmtSize(t.a))
     if (t.kind == Kind.DSO && t.mag != null && t.a != null) add("Surface brightness" to "${fmt(surfaceBrightness(t), 1)} mag/arcsec²")

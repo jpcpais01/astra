@@ -68,7 +68,7 @@ fun Modifier.timeDrag(span: LongRange, onTime: (Long) -> Unit, onEnd: () -> Unit
 fun NightChart(night: Night, weather: Weather?, now: Long, modifier: Modifier = Modifier, height: Dp = 150.dp, altitudes: DoubleArray? = null, /** whether each sample is in the open part of the sky */ visible: ((Int) -> Boolean)? = null, best: Long? = null, probe: Long? = null, label: String, onProbe: (Long?) -> Unit) {
     val p = palette; val clock = LocalClock.current; val measure = rememberTextMeasurer(); val haptic = LocalHapticFeedback.current
     val span = remember(night) { night.span() }
-    val hours = remember(night, weather) { generateSequence(span.first - span.first % HOUR) { it + HOUR }.takeWhile { it < span.last }.map { it to weather?.at(it + HOUR / 2)?.cloud }.toList() }
+    val hours = remember(night, weather, clock) { generateSequence(clock.at(span.first).truncatedTo(java.time.temporal.ChronoUnit.HOURS).toInstant().toEpochMilli()) { it + HOUR }.takeWhile { it < span.last }.map { it to weather?.at(it + HOUR / 2)?.cloud }.toList() }
     var tick by remember { mutableLongStateOf(0L) }
     Canvas(modifier.fillMaxWidth().height(height).semantics { contentDescription = label }.timeDrag(span, { t -> if (t / HOUR != tick) { tick = t / HOUR; haptic.performHapticFeedback(HapticFeedbackType.SegmentTick) }; onProbe(t) })) {
         val foot = 20.dp.toPx(); val h = size.height - foot; val w = size.width
