@@ -16,7 +16,7 @@ const TABS: [m.Tab, Icon, string][] = [['tonight', 'tonight', 'Tonight'], ['sky'
 
 export function App() {
   const tab = m.tab.value, used = useRef(false), key = m.opened.value;
-  if (tab === 'cosmos') return <Suspense fallback={<div class="astra" />}><Cosmos /></Suspense>;
+  if (tab === 'cosmos') return <><Suspense fallback={<div class="astra" />}><Cosmos /></Suspense>{m.about.value && <div class="astra above"><AboutSheet /></div>}</>;
   if (tab === 'sky') used.current = true;
   if (!m.site.value) return <div class="astra"><PlaceScreen /></div>;
   return (

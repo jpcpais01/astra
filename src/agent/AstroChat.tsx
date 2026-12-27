@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { chat, busy, askAstro, stopAstro, resetChat, type ChatMsg } from './client';
-import { chatOpen, view, gear, site } from '../state';
-import { gearSummary } from '../astro/gear';
-import { I } from '../ui/icons';
-import { glassTrack } from '../ui/TopBar';
+import { gear, site } from '../app/model';
+import { gearName } from '../core/gear';
+import { I } from '../cosmos/icons';
+import { chatOpen, glassTrack } from '../cosmos/state';
 
 /** tiny, safe Markdown: escape first, then a few inline and block rules */
 function md(src: string) {
@@ -47,10 +47,7 @@ export function AstroChat() {
   useEffect(() => { const el = list.current; if (el) el.scrollTop = el.scrollHeight; }, [msgs]);
   useEffect(() => { input.current?.focus(); }, []);
   const send = () => { if (!text.trim()) return; askAstro(text); setText(''); };
-  const v = view.value;
-  const suggestions = v === 'cosmos'
-    ? ['Take me to Saturn and explain the rings', 'Show me the biggest star you have', 'Fly to the Orion Nebula', 'How far is Andromeda, really?']
-    : [`What's worth seeing tonight from ${site.value.name}?`, `Plan my night with my ${gearSummary(gear.value)}`, 'Find me a darker sky within 150 km', 'Will the clouds clear later?'];
+  const suggestions = ['Take me to Saturn and explain the rings', 'Fly to the Orion Nebula', 'How far is Andromeda, really?', ...(site.value ? [`What's worth seeing tonight with ${gearName(gear.value)}?`] : [])];
   return (
     <aside class="astro-chat glass hi rise" onPointerMove={glassTrack}>
       <header class="ac-head">
@@ -64,7 +61,7 @@ export function AstroChat() {
         {msgs.length === 0 && (
           <div class="ac-empty">
             <p class="serif ac-hello">Clear skies. What shall we look at?</p>
-            <p class="muted">I can read tonight's conditions, rate targets for your gear, change the site, time and view, and fly you anywhere in the 3D atlas.</p>
+            <p class="muted">I can read tonight's conditions, pick targets for your gear, point the sky at them, and fly you anywhere in the 3D atlas.</p>
             <div class="ac-sugg">{suggestions.map((s) => <button class="chip" onClick={() => askAstro(s)}>{s}</button>)}</div>
           </div>
         )}

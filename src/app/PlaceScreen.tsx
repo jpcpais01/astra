@@ -23,7 +23,8 @@ export function PlaceScreen() {
     // the list runs from the largest city down, so prefix matches come out in the expected order
     const a: City[] = [], b: City[] = [];
     for (const c of cities) { if (c.fold.startsWith(q)) { a.push(c); if (a.length === 30) break; } else if (b.length < 30 && c.fold.includes(q)) b.push(c); }
-    return [...a, ...b].slice(0, 30);
+    // a town with exactly that name comes before larger ones that only begin with it
+    return [...a.filter((c) => c.fold === q), ...a.filter((c) => c.fold !== q), ...b].slice(0, 30);
   }, [query, cities]);
   const s = m.site.value, l = m.lightPollution.value;
   const dark = useLater<[DarkSite, string][]>([], () => (!s || !l || !cities.length ? [] : l.darkSites(s.lat, s.lon).map((d) => [d, m.nearest(d.lat, d.lon) ? `Near ${m.nearest(d.lat, d.lon)!.city.name}` : `${fmt(d.lat, 2)}°, ${fmt(d.lon, 2)}°`])), [s, l, cities]);

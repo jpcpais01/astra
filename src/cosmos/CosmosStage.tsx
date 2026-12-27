@@ -1,10 +1,9 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { effect } from '@preact/signals';
 import { Cosmos, Label } from './Cosmos';
-import { cosmosAim, lowFx, simTime, timeRate, view } from '../state';
-import { starData, starNames } from '../astro/session';
-import { cosmosInfo, cosmosLabels, cosmosOrbits, setEngine } from './state';
-import { clamp } from '../astro/math';
+import { catalog } from '../app/model';
+import { clamp } from '../core/math';
+import { cosmosAim, cosmosInfo, cosmosLabels, cosmosOrbits, lowFx, setEngine, simTime, timeRate } from './state';
 
 const KIND_COL: Record<string, string> = {
   planet: '#f4f2ff', dwarf: '#d9cdb8', moon: '#b9b6d8', star: '#ffe7c4', nebula: '#ffb0c4', cluster: '#ffd79a', galaxy: '#a9c4ff', view: '#8ee6f0', home: '#9ff0c6',
@@ -19,8 +18,7 @@ export function CosmosStage() {
     const quality = lowFx.peek() ? 'low' : 'high';
     const c = new Cosmos(gl.current!, quality);
     setEngine(c);
-    (window as any).__cosmos = c;
-    const offStars = effect(() => { const d = starData.value, n = starNames.value; if (d && n.length && !c.starNames.length) c.setStars(d, n); });
+    const offStars = effect(() => { const k = catalog.value; if (k && !c.starNames.length) c.setStars(k.stars, k.starNames); });
     const offAim = effect(() => {
       const a = cosmosAim.value; if (!a) return;
       const key = c.resolve(a.target) ?? a.target;
@@ -31,7 +29,8 @@ export function CosmosStage() {
     const maxDpr = Math.min(window.devicePixelRatio || 1, quality === 'low' ? 1 : 2);
     let dpr = maxDpr;
     const resize = () => {
-      const r = wrap.current!.getBoundingClientRect();
+      if (!wrap.current) return;
+      const r = wrap.current.getBoundingClientRect();
       W = Math.max(1, r.width); H = Math.max(1, r.height);
       c.resize(W, H, dpr);
       const odpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -46,7 +45,7 @@ export function CosmosStage() {
     let acc = 0, n = 0, last = performance.now();
     const frame = () => {
       raf = requestAnimationFrame(frame);
-      if (view.value !== 'cosmos' || document.hidden) { last = performance.now(); return; }
+      if (document.hidden) { last = performance.now(); return; }
       const now = performance.now(); acc += now - last; n++; last = now;
       if (n >= 45) {
         const avg = acc / n; acc = 0; n = 0;
@@ -100,7 +99,7 @@ export function CosmosStage() {
     };
     const onWheel = (e: WheelEvent) => { e.preventDefault(); c.zoom(clamp(e.deltaY * (e.deltaMode === 1 ? 33 : 1), -240, 240)); };
     const onKey = (e: KeyboardEvent) => {
-      if (view.value !== 'cosmos' || (e.target as HTMLElement)?.closest?.('input,textarea')) return;
+      if ((e.target as HTMLElement)?.closest?.('input,textarea')) return;
       if (e.key === '+' || e.key === '=') c.zoom(-120);
       else if (e.key === '-') c.zoom(120);
       else if (e.key === 'ArrowLeft') c.rotate(-30, 0);

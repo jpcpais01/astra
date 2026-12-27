@@ -1,11 +1,12 @@
+import { effect } from '@preact/signals';
 import { render } from 'preact';
-import './styles/theme.css';
-import './styles/ui.css';
-import './controller';
-import { App } from './ui/App';
-import * as state from './state';
+import './app/astra.css';
+import { App } from './app/App';
+import { start } from './app/model';
+import { route } from './app/route';
+import { applyPalette, palette } from './app/theme';
 
-// handy for debugging and for driving the app from the console
-(window as any).__astra = state;
-
+effect(() => applyPalette(palette.value));
+route();
+start();
 render(<App />, document.getElementById('app')!);
