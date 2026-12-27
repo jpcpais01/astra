@@ -1,4 +1,4 @@
-// Small numeric helpers shared by the sky and cosmos views. Angles in degrees unless named *Rad.
+// Small numeric helpers shared by every part of the app. Angles in degrees unless named *Rad.
 export const D2R = Math.PI / 180;
 export const R2D = 180 / Math.PI;
 export const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x);
@@ -55,24 +55,42 @@ export function bvToRgb(bv: number): V3 {
   return [r / m, g / m, b / m];
 }
 
-export function fmtAngle(deg: number, digits = 0) {
-  const s = deg < 0 ? '−' : '';
-  const a = Math.abs(deg);
-  let d = Math.floor(a), m = Math.floor((a - d) * 60), sec = (a - d - m / 60) * 3600;
-  if (+sec.toFixed(digits) >= 60) { sec = 0; m += 1; } if (m >= 60) { m = 0; d += 1; }
-  return `${s}${d}° ${String(m).padStart(2, '0')}′ ${sec.toFixed(digits).padStart(digits ? 3 + digits : 2, '0')}″`;
+export const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+export const mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
+export const asVec = (v: { x: number; y: number; z: number }): V3 => [v.x, v.y, v.z];
+export const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const length = (a: V3) => Math.hypot(a[0], a[1], a[2]);
+export const normalize = (a: V3) => mul(a, 1 / length(a));
+
+export interface AltAz { alt: number; az: number }
+/** Horizontal vector (x north, y west, z zenith) to altitude and azimuth (north through east) */
+export const horToAltAz = (h: V3): AltAz => ({ alt: Math.asin(clamp(h[2], -1, 1)) * R2D, az: wrap360(Math.atan2(-h[1], h[0]) * R2D) });
+
+// ---- saying numbers
+/** Fixed digits, and never "-0" */
+export function fmt(x: number, digits = 0) { const s = x.toFixed(digits); return /^-0(\.0*)?$/.test(s) ? s.slice(1) : s; }
+const two = (n: number) => String(n).padStart(2, '0');
+export function fmtDec(deg: number) {
+  const t = Math.round(Math.abs(deg) * 3600);
+  return `${deg < 0 ? '−' : '+'}${Math.floor(t / 3600)}° ${two(Math.floor(t / 60) % 60)}′ ${two(t % 60)}″`;
 }
-export function fmtRA(deg: number) {
-  const h = wrap360(deg) / 15;
-  let hh = Math.floor(h), mm = Math.floor((h - hh) * 60), ss = (h - hh - mm / 60) * 3600;
-  if (+ss.toFixed(1) >= 60) { ss = 0; mm += 1; } if (mm >= 60) { mm = 0; hh = (hh + 1) % 24; }
-  return `${String(hh).padStart(2, '0')}h ${String(mm).padStart(2, '0')}m ${ss.toFixed(1).padStart(4, '0')}s`;
+export function fmtRa(deg: number) {
+  const t = Math.round((wrap360(deg) / 15) * 36000) % (24 * 36000);
+  return `${two(Math.floor(t / 36000))}h ${two(Math.floor(t / 600) % 60)}m ${two(Math.floor(t / 10) % 60)}.${t % 10}s`;
 }
-export function fmtSize(arcmin?: number) {
-  if (!arcmin) return '—';
-  if (arcmin >= 60) return `${(arcmin / 60).toFixed(arcmin >= 600 ? 0 : 1)}°`;
-  if (arcmin >= 1) return `${arcmin.toFixed(arcmin >= 10 ? 0 : 1)}′`;
-  return `${(arcmin * 60).toFixed(0)}″`;
+/** Angular size from arcminutes */
+export function fmtSize(arcmin?: number | null) {
+  if (arcmin == null || arcmin <= 0) return '—';
+  if (arcmin >= 600) return `${fmt(arcmin / 60)}°`;
+  if (arcmin >= 60) return `${fmt(arcmin / 60, 1)}°`;
+  if (arcmin >= 10) return `${fmt(arcmin)}′`;
+  if (arcmin >= 1) return `${fmt(arcmin, 1)}′`;
+  return `${fmt(arcmin * 60)}″`;
+}
+export function fmtHours(h: number) {
+  const m = Math.round(h * 60);
+  return m <= 0 ? '0 h' : m < 60 ? `${m} min` : m % 60 === 0 ? `${m / 60} h` : `${Math.floor(m / 60)} h ${two(m % 60)}`;
 }
 export const AZ_NAMES = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 export const azName = (az: number) => AZ_NAMES[Math.round(wrap360(az) / 22.5) % 16];
