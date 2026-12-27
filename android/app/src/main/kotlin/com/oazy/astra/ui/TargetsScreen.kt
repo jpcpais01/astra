@@ -92,7 +92,7 @@ fun TargetRow(m: AstraModel, r: Ranked, snap: Snapshot?, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) { T(t.name, Type.name, lines = 1, modifier = Modifier.weight(1f).padding(end = 8.dp)); if (best != null) EffortMark(best.verdict) }
             T(listOfNotNull(typeName(t).takeIf { it != t.name && t.kind != Kind.MOON }, if (t.kind == Kind.DSO) t.alias.substringBefore(" · ").ifEmpty { null } else t.alias.ifEmpty { null }).joinToString(" · "), Type.small, palette.ink3, lines = 1)
-            T(if (best == null) if (m.open.on) "Not in your view" else "Not up tonight" else if (up && best.t < m.now) "Up now, getting lower" else "${if (up) "Up now, best" else "Best"} at ${clock.time(best.t)}", Type.small, palette.ink2, lines = 1)
+            T(if (best == null) if (m.open.on) "Not in your view" else "Not up tonight" else if (up && best.t < m.now) if (r.now.az > 180) "Up now, getting lower" else "Up now" else "${if (up) "Up now, best" else "Best"} at ${clock.time(best.t)}", Type.small, palette.ink2, lines = 1)
         }
     }
 }
