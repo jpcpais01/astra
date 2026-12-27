@@ -140,15 +140,16 @@ function SkySearch({ s }: { s: Session }) {
   const [query, setQuery] = useState(''), box = useRef<HTMLDivElement>(null), close = () => { m.searching.value = false; };
   useTrap(box, close);
   const now = useMemo(() => s.snapshot(m.time.peek()), [s]);
-  const found = useLater<{ t: Target; h: AltAz }[]>([], () => {
+  const find = () => {
     const f = fold(query), solar = now.solarTargets();
     const l = f ? [...solar.filter((t) => t.fold.includes(f)), ...(m.catalog.peek()?.search(query, 30) ?? [])] : [...solar.filter((t) => (t.mag ?? 9) < 2.5), ...m.highlights.peek().map((r) => r.target).filter((t) => !t.body)];
     return l.map((t) => ({ t, h: now.frame.altAz(t.vec) }));
-  }, [query, s], 60);
+  };
+  const found = useLater<{ t: Target; h: AltAz }[]>([], find, [query, s], 60);
   const go = (t: Target) => { m.searching.value = false; m.showInSky(t.key); };
   return (
     <div class="k-search" ref={box} role="dialog" aria-label="Search the sky" tabIndex={-1}>
-      <form class="k-search-top" onSubmit={(e) => { e.preventDefault(); if (found[0]) go(found[0].t); }}><RoundButton i="back" label="Back" onClick={close} /><Field value={query} hint="Find in the sky" i="search" focus onChange={setQuery} /></form>
+      <form class="k-search-top" onSubmit={(e) => { e.preventDefault(); const first = find()[0]; if (first) go(first.t); }}><RoundButton i="back" label="Back" onClick={close} /><Field value={query} hint="Find in the sky" i="search" focus onChange={setQuery} /></form>
       <div class="k-found">{found.map(({ t, h }) => <Choice key={t.key} title={t.name} note={`${typeName(t)} · ${h.alt > 0 ? `${fmt(h.alt)}° up now${m.open.value.sees(h.alt, h.az) ? '' : ', outside your view'}` : 'below the horizon now'}`} onClick={() => go(t)} />)}</div>
     </div>
   );

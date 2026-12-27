@@ -17,7 +17,7 @@ export const Heading = ({ top = 0, action, onAction, children }: { top?: number;
 );
 /** Round 48 px button */
 export const RoundButton = ({ i, label, on, glass, onClick, class: k = '', style, toggles }: { i: Icon; label: string; on?: boolean; glass?: boolean; onClick: () => void; class?: string; style?: Css; toggles?: boolean }) => (
-  <button class={`a-round${on ? ' on' : ''}${glass ? ' glassy' : ''} ${k}`} style={style} aria-label={label} title={label} aria-pressed={toggles ? !!on : undefined} onClick={onClick}><Glyph i={i} /></button>
+  <button type="button" class={`a-round${on ? ' on' : ''}${glass ? ' glassy' : ''} ${k}`} style={style} aria-label={label} title={label} aria-pressed={toggles ? !!on : undefined} onClick={onClick}><Glyph i={i} /></button>
 );
 export const SolidButton = ({ i, fill, quiet, off, onClick, class: k = '', children }: { i?: Icon; fill?: boolean; quiet?: boolean; off?: boolean; onClick: () => void; class?: string; children: ComponentChildren }) => (
   <button class={`a-solid t-strong${quiet ? ' quiet' : ''} ${k}`} disabled={off} onClick={onClick}>{i && <Glyph i={i} fill={fill} size={20} />}<span class="a-one">{children}</span></button>
@@ -43,7 +43,7 @@ export function Field({ value, hint, i, digits, clear = true, focus, onChange }:
       {i && <Glyph i={i} size={19} c="ink3" />}
       <input ref={input} class="t-body" value={value} placeholder={hint} aria-label={hint} inputMode={digits ? 'numeric' : i === 'search' ? 'search' : undefined} autocomplete="off" autocorrect="off" spellcheck={false}
         onInput={(e) => { const x = e.currentTarget; if (digits) x.value = x.value.replace(/\D/g, '').slice(0, digits); onChange(x.value); }}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.currentTarget.form) e.currentTarget.blur(); }} />
       {clear && value && <RoundButton i="close" label="Clear" onClick={() => { onChange(''); input.current?.focus(); }} />}
     </div>
   );
