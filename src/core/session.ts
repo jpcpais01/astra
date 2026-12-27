@@ -79,7 +79,7 @@ export class Snapshot {
 export function bodyTarget(b: BodyState): Target {
   const moon = b.body === 'Moon';
   return {
-    key: `planet:${b.body}`, kind: moon ? 'moon' : 'planet', name: moon ? 'The Moon' : b.body, alias: moon ? `${Math.round(b.phase * 100)}% lit` : `${fmt(b.diam, 1)}″ disk`, type: moon ? 'moon' : 'planet',
+    key: `planet:${b.body}`, kind: moon ? 'moon' : 'planet', name: moon ? 'The Moon' : b.body, alias: moon ? `${Math.round(b.phase * 100)}% lit` : `${fmt(b.diam, 1)}" disk`, type: moon ? 'moon' : 'planet',
     ra: b.ra, dec: b.dec, vec: b.vec, mag: b.mag, diam: b.diam, common: true, body: b.body, tier: 0, fold: b.body.toLowerCase(),
   };
 }
@@ -87,14 +87,12 @@ export function bodyTarget(b: BodyState): Target {
 export interface Moment { t: number; alt: number; az: number; verdict: Verdict; /** 0..1 or null without a forecast */ cloud: number | null }
 export interface Ranked { target: Target; now: Moment; best: Moment | null; /** ordering for tonight's list */ pick: number; /** minutes it spends in the open part of the sky, when that is limited */ minutes: number | null }
 
-export interface Outlook { date: Day; score: number; cloud: number | null; moonPhase: number; /** longest clear run in the dark hours */ clear: Span | null; word: string; grade: number }
+/** How a night looks at a glance: average cloud in the dark hours (null without a forecast) and the longest clear run in them */
+export interface Outlook { date: Day; cloud: number | null; clear: Span | null }
 export function outlook(night: Night, weather: Weather | null): Outlook {
   let dark = night.samples.filter((s) => within(s.t, night.window)); if (!dark.length) dark = [night.samples[night.samples.length >> 1]];
   const hours = dark.map((s) => weather?.at(s.t) ?? null), known = hours.filter((h): h is Hour => !!h), mean = (f: (h: Hour) => number) => known.reduce((a, h) => a + f(h), 0) / known.length;
   const cloud = !known.length || known.length < Math.floor(dark.length / 2) ? null : mean((h) => h.cloud / 100);
-  let s = 100 * (1 - (cloud ?? 0)) ** 1.15 - (24 * night.moonLit * dark.filter((d) => d.moon.alt > 0).length) / dark.length;
-  if (known.length) s -= clamp((mean(seeingOf) - 1.8) * 6, 0, 12);
-  if (!night.hasDarkness) s = Math.min(s, 45);
   // longest run under 30% cloud
   let run = -1, best: Span | null = null;
   for (let i = 0; i <= dark.length; i++) {
@@ -102,18 +100,12 @@ export function outlook(night: Night, weather: Weather | null): Outlook {
     if (ok && run < 0) run = i;
     if (!ok && run >= 0) { if (!best || i - 1 - run > best[1] - best[0]) best = [run, i - 1]; run = -1; }
   }
-  const score = Math.round(clamp(s, 0, 100));
-  return {
-    date: night.date, score, cloud, moonPhase: night.moonPhase, clear: best && best[1] - best[0] >= 4 ? [dark[best[0]].t, dark[best[1]].t] : null,
-    word: score >= 80 ? 'Excellent' : score >= 62 ? 'Good' : score >= 42 ? 'Mixed' : score < 22 && (cloud ?? 0) > 0.6 ? 'Clouded out' : 'Poor',
-    grade: score >= 80 ? 5 : score >= 62 ? 4 : score >= 42 ? 2 : score >= 22 ? 1 : 0,
-  };
+  return { date: night.date, cloud, clear: best && best[1] - best[0] >= 4 ? [dark[best[0]].t, dark[best[1]].t] : null };
 }
 
 const STEP = 15 * MIN;
 export class Session {
   private s: Snapshot[] | null = null;
-  private gears = new Map<number, Gear>();
   constructor(readonly site: Site, readonly gear: Gear, readonly weather: Weather | null, readonly sqm: number, readonly night: Night, private catalog: Catalog, /** what can be seen from the spot */ readonly open = new OpenSky()) {}
   /** Instants spread over the observing window, with the full sky state at each: closer together when a target may only cross a gap */
   private get steps() {
@@ -124,15 +116,9 @@ export class Session {
     return this.s;
   }
   snapshot(t: number, light: SkyLight = 'real') { return new Snapshot(t, this.site, this.weather, this.sqm, light); }
-  /** the same kit, with no more exposure time than the target spends in view */
-  private kit(minutes: number | null) {
-    if (minutes == null || !isImaging(this.gear) || minutes >= this.gear.minutes) return this.gear;
-    let g = this.gears.get(minutes); if (!g) this.gears.set(minutes, (g = { ...this.gear, minutes: Math.max(minutes, 1) }));
-    return g;
-  }
-  private moment(t: Target, s: Snapshot, minutes: number | null): Moment {
+  private moment(t: Target, s: Snapshot): Moment {
     // the Moon and planets move against the stars, so take their place at that instant
-    const live = t.body ? bodyTarget(s.body(t.body)) : t, h = s.frame.altAz(live.vec), v = evaluate(live, this.kit(minutes), s.conditions(h));
+    const live = t.body ? bodyTarget(s.body(t.body)) : t, h = s.frame.altAz(live.vec), v = evaluate(live, this.gear, s.conditions(h));
     return { t: s.t, alt: h.alt, az: h.az, verdict: h.alt < 0 || this.open.sees(h.alt, h.az) ? v : verdict(0, ['Outside your view'], v.detail), cloud: s.hour ? s.hour.cloud / 100 : null };
   }
   rank(t: Target, now: Snapshot): Ranked {
@@ -147,12 +133,12 @@ export class Session {
       tries = [up.reduce((a, b) => (hope(b) > hope(a) ? b : a))];
     } else if (up.length > 17) tries = Array.from({ length: 17 }, (_, i) => up[Math.floor((i * (up.length - 1)) / 16)]);
     for (const { s, alt } of tries) {
-      const m = this.moment(t, s, minutes);
-      // prefer clear and high: the same grade is worth more nearer the zenith
+      const m = this.moment(t, s);
+      // prefer clear and high: the same score is worth more nearer the zenith
       const value = (m.verdict.score + alt * 0.06) * (1 - 0.7 * (m.cloud ?? 0)) + 0.01;
       if (value > bestValue) { bestValue = value; best = m; }
     }
-    return { target: t, now: this.moment(t, now, minutes), best, pick: best ? this.pick(t, best) : -1, minutes };
+    return { target: t, now: this.moment(t, now), best, pick: best ? this.pick(t, best) : -1, minutes };
   }
   /** A show-piece ordering: how good it will look, how sought-after it is and how well it fits the frame */
   private pick(t: Target, m: Moment) {
@@ -167,13 +153,13 @@ export class Session {
     return p;
   }
   /** Re-judges the current moment only; the night's best times stay as they are */
-  refresh(r: Ranked, now: Snapshot): Ranked { return { ...r, now: this.moment(r.target, now, r.minutes) }; }
+  refresh(r: Ranked, now: Snapshot): Ranked { return { ...r, now: this.moment(r.target, now) }; }
   /** The best few, kept varied: no more than three of a type, and never two in the same patch of sky */
   highlights(all: Ranked[], count: number): Ranked[] {
     const out: Ranked[] = [];
     for (const r of all) {
       if (out.length >= count) break;
-      if (!r.best || r.best.verdict.grade < 2 || r.target.kind === 'star') continue;
+      if (!r.best || !(r.best.verdict.effort === 'easy' || r.best.verdict.effort === 'medium') || r.target.kind === 'star') continue;
       if (out.filter((o) => o.target.type === r.target.type).length >= 3 || out.some((o) => angSep(o.target.vec, r.target.vec) < 1.5)) continue;
       out.push(r);
     }

@@ -1,6 +1,5 @@
 import * as m from './model';
-import { Facts, Sheet, SolidButton, Switch, T } from './parts';
-import { red } from './theme';
+import { Facts, Sheet, SolidButton, T } from './parts';
 
 const CREDITS: [string, string][] = [
   ['Weather', "Open-Meteo, CC BY 4.0. Seeing is Astra's own estimate from the jet stream and wind gusts."],
@@ -28,9 +27,9 @@ export function AboutSheet() {
   const close = () => { m.about.value = false; };
   return (
     <Sheet title="Astra" onClose={close}><div class="a-sheet-pad">
-      <Switch title="Night vision" note="Turns everything red so your eyes stay adapted to the dark" on={red.value} onChange={m.nightVision} />
       {m.tab.value !== 'cosmos' && <SolidButton i="orbit" quiet class="wide" onClick={() => { m.opened.value = null; m.about.value = false; m.tab.value = 'cosmos'; }}>Explore space in 3D, with Astro</SolidButton>}
-      <T s="small" c="ink2" as="p" style={{ padding: '14px 0 10px' }}>Targets are judged for your place, your gear, the Moon and light pollution. Clouds are shown separately. Your place stays in this browser, apart from the coordinates sent to fetch the forecast.</T>
+      <T s="small" c="ink2" as="p" style={{ padding: '14px 0 10px' }}>The time beside a target is roughly how long to shoot it for a good picture. It depends on how bright and large the target is, how high it gets, your gear, your light pollution and the Moon. Clouds aren't counted in it.</T>
+      <T s="small" c="ink2" as="p" style={{ paddingBottom: '10px' }}>Your place stays in this browser, apart from the coordinates sent to fetch the forecast.</T>
       <Facts rows={CREDITS} />
     </div></Sheet>
   );

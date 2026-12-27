@@ -17,7 +17,7 @@ export interface Filter { name: string; note: string; narrow?: boolean }
 /** A smart telescope's fixed facts, for advice that only applies to it */
 export interface SmartScope { /** longest single exposure, seconds */ maxSub: number; maxSubEq: number; filters: Filter[]; facts: [string, string][] }
 export interface Gear {
-  optic: Optic; camera: Camera | null; mount: Mount; barlow: number; eyepieces: Eyepiece[]; /** planned total integration, minutes */ minutes: number;
+  optic: Optic; camera: Camera | null; mount: Mount; barlow: number; eyepieces: Eyepiece[];
   /** visual use when false, even with a camera attached */ imaging: boolean; preset?: string;
 }
 
@@ -31,12 +31,12 @@ export const OPTICS: Optic[] = [
   optic('r80', '80 mm f/6 apochromat', 'telescope', 80, 480, { transmission: 0.92, design: 'Refractor' }),
   optic('r102', '102 mm f/7 apochromat', 'telescope', 102, 714, { transmission: 0.92, design: 'Refractor' }),
   optic('n130', '130 mm f/5 Newtonian', 'telescope', 130, 650, { obstruction: 0.25, transmission: 0.82, design: 'Newtonian' }),
-  optic('d8', '8″ f/6 Dobsonian', 'telescope', 203, 1200, { obstruction: 0.23, transmission: 0.82, design: 'Newtonian' }),
-  optic('d10', '10″ f/5 Dobsonian', 'telescope', 254, 1270, { obstruction: 0.22, transmission: 0.82, design: 'Newtonian' }),
-  optic('d16', '16″ f/4.5 Dobsonian', 'telescope', 406, 1828, { obstruction: 0.2, transmission: 0.82, design: 'Newtonian' }),
-  optic('sct8', '8″ f/10 Schmidt-Cassegrain', 'telescope', 203, 2032, { obstruction: 0.34, transmission: 0.78, design: 'SCT' }),
-  optic('sct11', '11″ f/10 Schmidt-Cassegrain', 'telescope', 280, 2800, { obstruction: 0.34, transmission: 0.78, design: 'SCT' }),
-  optic('rasa8', '8″ f/2 astrograph', 'telescope', 203, 400, { obstruction: 0.4, transmission: 0.8, design: 'Rowe-Ackermann' }),
+  optic('d8', '8-inch f/6 Dobsonian', 'telescope', 203, 1200, { obstruction: 0.23, transmission: 0.82, design: 'Newtonian' }),
+  optic('d10', '10-inch f/5 Dobsonian', 'telescope', 254, 1270, { obstruction: 0.22, transmission: 0.82, design: 'Newtonian' }),
+  optic('d16', '16-inch f/4.5 Dobsonian', 'telescope', 406, 1828, { obstruction: 0.2, transmission: 0.82, design: 'Newtonian' }),
+  optic('sct8', '8-inch f/10 Schmidt-Cassegrain', 'telescope', 203, 2032, { obstruction: 0.34, transmission: 0.78, design: 'SCT' }),
+  optic('sct11', '11-inch f/10 Schmidt-Cassegrain', 'telescope', 280, 2800, { obstruction: 0.34, transmission: 0.78, design: 'SCT' }),
+  optic('rasa8', '8-inch f/2 astrograph', 'telescope', 203, 400, { obstruction: 0.4, transmission: 0.8, design: 'Rowe-Ackermann' }),
   optic('l50', '50 mm f/1.8 lens', 'lens', 27.8, 50),
   optic('l135', '135 mm f/2 lens', 'lens', 67.5, 135),
   optic('l300', '300 mm f/4 lens', 'lens', 75, 300, { transmission: 0.88 }),
@@ -72,17 +72,17 @@ const DWARF3: SmartScope = {
 export interface GearPreset { id: string; name: string; note: string; gear: Gear; smart?: SmartScope }
 function preset(id: string, name: string, note: string, opticId: string, cameraId: string | null, mount: Mount, more: Partial<Gear> = {}, smart?: SmartScope): GearPreset {
   const camera = CAMERAS.find((c) => c.id === cameraId) ?? null;
-  return { id, name, note, smart, gear: { optic: OPTICS.find((o) => o.id === opticId)!, camera, mount, barlow: 1, eyepieces: DEFAULT_EYEPIECES, minutes: 60, imaging: !!camera, preset: id, ...more } };
+  return { id, name, note, smart, gear: { optic: OPTICS.find((o) => o.id === opticId)!, camera, mount, barlow: 1, eyepieces: DEFAULT_EYEPIECES, imaging: !!camera, preset: id, ...more } };
 }
 export const GEAR_PRESETS: GearPreset[] = [
   preset('dwarf3', 'DWARF 3', '35 mm smart telescope by DWARFLAB', 'dwarf3', 'imx678', 'eq', {}, DWARF3),
   preset('smart50', 'Smart telescope 50 mm', 'All-in-one, live stacking', 'smart50', 'imx462', 'goto'),
   preset('eye', 'Naked eye', 'Dark-adapted, 7 mm pupil', 'eye', null, 'handheld'),
   preset('bino', '10×50 binoculars', 'The classic first instrument', 'b10x50', null, 'tripod'),
-  preset('dob8', '8″ Dobsonian', 'Visual deep-sky workhorse', 'd8', null, 'altaz'),
-  preset('sct8', '8″ SCT, planetary camera', 'High-resolution planets', 'sct8', 'asi224mc', 'goto', { barlow: 2, minutes: 15 }),
-  preset('apo80', '80 mm APO + ASI2600MC', 'Wide-field deep-sky imaging', 'r80', 'asi2600mc', 'eq', { minutes: 240 }),
-  preset('lens', 'Camera + 135 mm lens', 'On a star tracker', 'l135', 'apsc', 'tracker', { minutes: 120 }),
+  preset('dob8', '8-inch Dobsonian', 'Visual deep-sky workhorse', 'd8', null, 'altaz'),
+  preset('sct8', '8-inch SCT, planetary camera', 'High-resolution planets', 'sct8', 'asi224mc', 'goto', { barlow: 2 }),
+  preset('apo80', '80 mm APO + ASI2600MC', 'Wide-field deep-sky imaging', 'r80', 'asi2600mc', 'eq'),
+  preset('lens', 'Camera + 135 mm lens', 'On a star tracker', 'l135', 'apsc', 'tracker'),
 ];
 export const presetOf = (g: Gear) => GEAR_PRESETS.find((p) => p.id === g.preset);
 export const smartOf = (g: Gear) => presetOf(g)?.smart;

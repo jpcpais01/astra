@@ -20,8 +20,8 @@ export interface Target {
 }
 
 export const TYPE_NAMES: Record<string, string> = {
-  galaxy: 'Galaxy', 'galaxy-group': 'Galaxy group', globular: 'Globular cluster', open: 'Open cluster', 'cluster+neb': 'Cluster with nebula',
-  planetary: 'Planetary nebula', nebula: 'Emission nebula', reflection: 'Reflection nebula', remnant: 'Supernova remnant', dark: 'Dark nebula',
+  galaxy: 'Galaxy', 'galaxy-group': 'Galaxy group', globular: 'Globular cluster', open: 'Star cluster', 'cluster+neb': 'Nebula',
+  planetary: 'Planetary nebula', nebula: 'Nebula', reflection: 'Nebula', remnant: 'Supernova remnant', dark: 'Dark nebula',
   asterism: 'Asterism', double: 'Double star', star: 'Star', planet: 'Planet', moon: 'Moon',
 };
 export const typeName = (t: Target) => TYPE_NAMES[t.type] ?? 'Object';
@@ -60,7 +60,7 @@ function parseDsos(list: DSO[]): Target[] {
   const main = list.filter((o) => !HIDDEN.has(o.id)).map((o): Target => {
     const e = SHOWPIECES.get(o.id), common = e?.name ?? o.n, title = common ?? (o.m ? `M${o.m}` : o.id), a = e?.a ?? o.a;
     return {
-      key: `dso:${o.id}`, kind: 'dso', name: title, alias: [o.m && `M${o.m}`, o.id].filter((x) => x && x !== title).join(' · '), type: e?.type ?? o.t, ra: o.ra, dec: o.de, vec: radec2vec(o.ra, o.de),
+      key: `dso:${o.id}`, kind: 'dso', name: title, alias: [o.m && `M${o.m}`, o.m && o.id.startsWith('Mel') ? null : o.id.replace(/^(C|B|M|H|Mel)0+/, '$1')].filter((x) => x && x !== title).join(' · '), type: e?.type ?? o.t, ra: o.ra, dec: o.de, vec: radec2vec(o.ra, o.de),
       mag: e?.mag ?? o.v ?? null, a, b: e?.b ?? (o.b != null && (a == null || o.b <= a) ? o.b : undefined), pa: o.id === 'C014' ? 90 : o.pa ?? undefined, sb: o.sb ?? undefined,
       messier: o.m, con: o.c || undefined, common: common != null, tier: e?.tier ?? 0, fold: fold([common, o.n, o.m && `M${o.m} | Messier ${o.m}`, o.id].filter(Boolean).join(' | ')),
     };

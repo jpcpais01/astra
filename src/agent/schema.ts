@@ -1,7 +1,7 @@
 // Tool definitions shared by the server route (sent to Claude) and the browser (which runs them and validates input).
 export interface ToolDef { name: string; description: string; input_schema: { type: 'object'; properties: Record<string, any>; required?: string[] } }
 
-const LAYERS = ['constellations', 'labels', 'deepSky', 'planets', 'milkyWay', 'clouds', 'ground', 'grid', 'frame'];
+const LAYERS = ['constellations', 'labels', 'clouds', 'grid', 'frame'];
 
 export const TOOLS: ToolDef[] = [
   {
@@ -16,22 +16,22 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'set_time',
-    description: 'Set the simulated date and time. "when" accepts: "now" (live clock), "dusk" (end of astronomical twilight tonight), "midnight", "dawn", "best" (middle of the dark window), or a local wall-clock time at the site like "2027-03-14T22:30". Optionally animate time in the 3D Cosmos view with rate (simulated seconds per real second; 0 pauses).',
+    description: 'Choose the night being planned and the time the sky view and the 3D view show. "when" accepts: "now" (live clock), "dusk" (end of astronomical twilight tonight), "midnight", "dawn", "best" (middle of the dark window), or a local wall-clock time at the site like "2027-03-14T22:30". Optionally animate time in the 3D Cosmos view with rate (simulated seconds per real second; 0 pauses).',
     input_schema: { type: 'object', properties: { when: { type: 'string' }, rate: { type: 'number', description: 'e.g. 600 = 10 minutes per second, 86400 = a day per second' } }, required: ['when'] },
   },
   {
     name: 'set_gear',
     description: 'Change the observing gear. Use a preset id, or set the optic and/or camera by id or name. Presets: dwarf3, smart50, eye, bino, dob8, sct8, apo80, lens. Optics: eye, b10x50, b15x70, dwarf3, smart50, r80, r102, n130, d8, d10, sct8, sct11, rasa8, d16, l50, l135, l300. Cameras: phone, apsc, ff, asi2600mc, asi2600mm, asi533mc, asi585mc, asi224mc, imx462, imx678 (or "none" for visual).',
-    input_schema: { type: 'object', properties: { preset: { type: 'string', enum: ['dwarf3', 'smart50', 'eye', 'bino', 'dob8', 'sct8', 'apo80', 'lens'] }, optic: { type: 'string' }, camera: { type: 'string' }, mode: { type: 'string', enum: ['visual', 'imaging'] }, exposure_min: { type: 'number', minimum: 1, maximum: 6000 }, barlow: { type: 'number', minimum: 0.3, maximum: 5 } } },
+    input_schema: { type: 'object', properties: { preset: { type: 'string', enum: ['dwarf3', 'smart50', 'eye', 'bino', 'dob8', 'sct8', 'apo80', 'lens'] }, optic: { type: 'string' }, camera: { type: 'string' }, mode: { type: 'string', enum: ['visual', 'imaging'] }, barlow: { type: 'number', minimum: 0.3, maximum: 5 } } },
   },
   {
     name: 'list_targets',
-    description: 'Ranked list of what can be seen from the current site with the current gear, each graded 0–5 (Not visible, Marginal, Fair, Good, Great, Superb) with the reason, its altitude now and its best time tonight. Use when the user asks what to observe or image.',
-    input_schema: { type: 'object', properties: { category: { type: 'string', enum: ['all', 'planets', 'galaxies', 'nebulae', 'clusters', 'stars'] }, min_grade: { type: 'integer', minimum: 0, maximum: 5 }, limit: { type: 'integer', minimum: 1, maximum: 40 }, rank_by: { type: 'string', enum: ['now', 'tonight'], description: 'now = graded at the current time; tonight = by the best grade it reaches during the dark window' } } },
+    description: 'Ranked list of what can be seen from the current site with the current gear, best picks first. `asks` says what each one takes: with imaging gear the exposure that makes a good picture ("20 min"), otherwise Easy, Visible or Hard. Also gives its altitude now and its best time tonight. Use when the user asks what to observe or image.',
+    input_schema: { type: 'object', properties: { category: { type: 'string', enum: ['all', 'planets', 'galaxies', 'nebulae', 'clusters', 'stars'] }, limit: { type: 'integer', minimum: 1, maximum: 40 }, easy: { type: 'boolean', description: 'only targets that come easily' }, up_now: { type: 'boolean', description: 'only what is up right now' } } },
   },
   {
     name: 'get_object',
-    description: 'Everything Astra knows about one object as seen from the current site and time: type, magnitude, size, constellation, rise/transit/set, altitude now, the grade with the current gear and why, best eyepiece or framing, and physical facts when known. Accepts names like "M31", "Orion Nebula", "Jupiter", "Vega", "NGC 7000".',
+    description: 'Everything Astra knows about one object as seen from the current site and time: type, magnitude, size, constellation, rise/transit/set, altitude now, what it takes with the current gear, best eyepiece or framing, and physical facts when known. Accepts names like "M31", "Orion Nebula", "Jupiter", "Vega", "NGC 7000".',
     input_schema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
   },
   {

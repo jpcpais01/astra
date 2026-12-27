@@ -73,7 +73,7 @@ export function fmt(x: number, digits = 0) { const s = x.toFixed(digits); return
 const two = (n: number) => String(n).padStart(2, '0');
 export function fmtDec(deg: number) {
   const t = Math.round(Math.abs(deg) * 3600);
-  return `${deg < 0 ? '−' : '+'}${Math.floor(t / 3600)}° ${two(Math.floor(t / 60) % 60)}′ ${two(t % 60)}″`;
+  return `${deg < 0 ? '−' : '+'}${Math.floor(t / 3600)}° ${two(Math.floor(t / 60) % 60)}' ${two(t % 60)}"`;
 }
 export function fmtRa(deg: number) {
   const t = Math.round((wrap360(deg) / 15) * 36000) % (24 * 36000);
@@ -84,9 +84,9 @@ export function fmtSize(arcmin?: number | null) {
   if (arcmin == null || arcmin <= 0) return '—';
   if (arcmin >= 600) return `${fmt(arcmin / 60)}°`;
   if (arcmin >= 60) return `${fmt(arcmin / 60, 1)}°`;
-  if (arcmin >= 10) return `${fmt(arcmin)}′`;
-  if (arcmin >= 1) return `${fmt(arcmin, 1)}′`;
-  return `${fmt(arcmin * 60)}″`;
+  if (arcmin >= 10) return `${fmt(arcmin)}'`;
+  if (arcmin >= 1) return `${fmt(arcmin, 1)}'`;
+  return `${fmt(arcmin * 60)}"`;
 }
 export function fmtHours(h: number) {
   const m = Math.round(h * 60);

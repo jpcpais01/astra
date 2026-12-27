@@ -86,7 +86,7 @@ NGC 1977|2|Running Man Nebula|7.0|20|15|reflection
 NGC 1982|2|De Mairan's Nebula||||
 NGC 1499|2|California Nebula|5.0|||
 NGC 2174|2|Monkey Head Nebula|6.8|40|30|
-NGC 2264|2|Christmas Tree Cluster||20|20|
+NGC 2264|2|Christmas Tree Cluster||20|20|open
 IC 1805|2|Heart Nebula||100|90|
 IC 1848|2|Soul Nebula||60|30|
 IC 405|2|Flaming Star Nebula|7.0|37|19|

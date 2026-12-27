@@ -7,7 +7,6 @@ import { fold, typeName, type Target } from '../core/catalog';
 import { distanceOf, fmtDistance } from '../core/distances';
 import { CAMERAS, GEAR_PRESETS, OPTICS, fieldOf, gearName, isImaging, magnifications } from '../core/gear';
 import { fmtSize } from '../core/math';
-import { GRADES, type Verdict } from '../core/quality';
 import { moonPhaseName, type Ranked, type Session } from '../core/session';
 import { BORTLE_NAMES, bortle, seeingWord, transparencyWord } from '../core/skyquality';
 import { HOUR, dayName, dayOf, instant, nightDate, plusDays, zoneOf, type Site } from '../core/time';
@@ -30,12 +29,12 @@ function appState() {
   const s = m.site.value, x = m.session.value, g = m.gear.value;
   const cosmos = { focus: cosmosInfo.value?.name ?? null, time_utc: simTime.value.toISOString(), live: live.value, rate: timeRate.value };
   if (!s || !x) return { view: m.tab.value, site: null, cosmos };
-  const t = m.time.value, now = x.snapshot(t), n = x.night, h = now.hour, sel = m.opened.value ?? m.selected.value;
+  const t = m.moment.value, now = x.snapshot(t), n = x.night, h = now.hour, sel = m.opened.value ?? m.selected.value;
   return {
     view: m.tab.value,
     site: { name: s.name, country: s.country, lat: r1(s.lat, 4), lon: r1(s.lon, 4), elevation_m: Math.round(s.elev || 0), timezone: zoneOf(s) },
-    time: { local: `${dayName(dayOf(zoneOf(s), t))} ${when(t)}`, iso_utc: new Date(t).toISOString(), live: m.live.value, night_of: n.date },
-    gear: { name: gearName(g), imaging: isImaging(g), optic: g.optic.name, aperture_mm: g.optic.aperture, focal_mm: g.optic.focal, camera: isImaging(g) ? g.camera!.name : null, mount: g.mount, planned_exposure_min: isImaging(g) ? g.minutes : undefined },
+    time: { local: `${dayName(dayOf(zoneOf(s), t))} ${when(t)}`, iso_utc: new Date(t).toISOString(), night_of: n.date, sky_view_shows: m.live.value ? 'now' : when(m.time.value) },
+    gear: { name: gearName(g), imaging: isImaging(g), optic: g.optic.name, aperture_mm: g.optic.aperture, focal_mm: g.optic.focal, camera: isImaging(g) ? g.camera!.name : null, mount: g.mount },
     sky: {
       site_darkness_sqm: r1(x.sqm, 2), bortle: bortle(x.sqm), bortle_name: BORTLE_NAMES[bortle(x.sqm)], zenith_now_sqm: r1(now.ctx.zenith, 2), naked_eye_limit_mag: r1(now.nelm, 1),
       clouds_pct: h && Math.round(h.cloud), humidity_pct: h && Math.round(h.humidity), temp_c: h && r1(h.temp), dew_point_c: h && r1(h.dew), wind_kmh: h && Math.round(h.wind),
@@ -50,16 +49,15 @@ function appState() {
 
 function findTarget(q: string): Target | null {
   const x = m.session.value, c = m.catalog.value; if (!x || !c) return null;
-  const n = fold(q).replace(/^(the|messier) /, (w) => (w === 'messier ' ? 'm ' : '')), solar = x.snapshot(m.time.value).solarTargets().find((t) => t.fold === n || fold(t.name) === n);
+  const n = fold(q).replace(/^(the|messier) /, (w) => (w === 'messier ' ? 'm ' : '')), solar = x.snapshot(m.moment.value).solarTargets().find((t) => t.fold === n || fold(t.name) === n);
   return solar ?? c.search(n, 1)[0] ?? null;
 }
-const grade = (v: Verdict) => GRADES[v.grade];
 function row(r: Ranked) {
   const t = r.target;
   return {
-    name: t.name, also: t.alias || undefined, type: typeName(t), rating_now: grade(r.now.verdict), why: r.now.verdict.notes, alt_now: r1(r.now.alt, 0), direction: compass(r.now.az),
-    best_tonight: r.best && { time: when(r.best.t), alt: r1(r.best.alt, 0), direction: compass(r.best.az), rating: grade(r.best.verdict), why: r.best.verdict.notes, cloud_pct: r.best.cloud == null ? null : Math.round(r.best.cloud * 100) },
-    mag: r1(t.mag), size: t.a ? `${fmtSize(t.a)}${t.b ? ` × ${fmtSize(t.b)}` : ''}` : t.diam ? `${r1(t.diam)}″` : undefined,
+    name: t.name, also: t.alias || undefined, type: typeName(t), alt_now: r1(r.now.alt, 0), direction: compass(r.now.az),
+    best_tonight: r.best && { time: when(r.best.t), alt: r1(r.best.alt, 0), direction: compass(r.best.az), asks: r.best.verdict.label, why: r.best.verdict.notes, cloud_pct: r.best.cloud == null ? null : Math.round(r.best.cloud * 100) },
+    mag: r1(t.mag), size: t.a ? `${fmtSize(t.a)}${t.b ? ` × ${fmtSize(t.b)}` : ''}` : t.diam ? `${r1(t.diam)}"` : undefined,
   };
 }
 const CATEGORIES: Record<string, (t: Target) => boolean> = {
@@ -100,7 +98,7 @@ export async function runTool(name: string, input: any): Promise<unknown> {
       else if (!s || !x) return NO_SITE;
       else {
         const t = moment(input.when, x, s); if (t == null) return { error: `Could not understand "${input.when}". Use now, dusk, midnight, dawn, best or YYYY-MM-DDTHH:MM.` };
-        batch(() => { m.date.value = nightDate(s, t); m.choose(t); setTime(new Date(t)); });
+        batch(() => { m.plan(nightDate(s, t)); m.choose(t); setTime(new Date(t)); });
       }
       if (typeof input.rate === 'number') { live.value = false; timeRate.value = input.rate; }
       return { ok: true, sky_time: s ? `${dayName(dayOf(zoneOf(s), m.time.value))} ${when(m.time.value)}` : undefined, cosmos_time_utc: simTime.value.toISOString(), cosmos_rate: timeRate.value };
@@ -117,23 +115,22 @@ export async function runTool(name: string, input: any): Promise<unknown> {
       }
       if (input.mode) g.imaging = input.mode === 'imaging';
       if (g.imaging && !g.camera) g.camera = CAMERAS.find((c) => c.id === 'apsc')!;
-      if (input.exposure_min) g.minutes = input.exposure_min;
       if (input.barlow) g.barlow = input.barlow;
       m.setGear(g);
       const f = fieldOf(g);
       return {
         ok: true, gear: gearName(g), imaging: isImaging(g),
         magnifications: !isImaging(g) && g.optic.kind === 'telescope' ? magnifications(g).map((a) => `${a.label}: ${Math.round(a.mag)}× (${r1(a.tfov, 2)}° field, ${r1(a.exitPupil)} mm exit pupil)`) : undefined,
-        framing: isImaging(g) && f ? `${r1(f.w, 2)}° × ${r1(f.h, 2)}° at ${r1(f.scale, 2)}″/px` : undefined,
+        framing: isImaging(g) && f ? `${r1(f.w, 2)}° × ${r1(f.h, 2)}° at ${r1(f.scale, 2)}"/px` : undefined,
       };
     }
 
     case 'list_targets': {
       if (!s) return NO_SITE;
       await until(judged); if (!judged()) return { error: 'Targets are still being worked out. Try again in a moment.' };
-      const min = input.min_grade ?? 2, now = input.rank_by === 'now', of = (r: Ranked) => (now ? r.now : r.best)?.verdict, fits = CATEGORIES[input.category] ?? (() => true);
-      const l = m.ranked.value.filter((r) => fits(r.target) && (of(r)?.grade ?? 0) >= min); if (now) l.sort((a, b) => b.now.verdict.score - a.now.verdict.score);
-      return { site: s.name, gear: gearName(m.gear.value), ranked_by: now ? 'now' : 'tonight', count: l.length, targets: l.slice(0, input.limit ?? 15).map(row) };
+      const now = input.up_now, fits = CATEGORIES[input.category] ?? (() => true);
+      const l = m.ranked.value.filter((r) => fits(r.target) && r.best && r.best.verdict.effort !== 'out' && (!input.easy || r.best.verdict.effort === 'easy') && (!now || r.now.alt > 10 && x!.open.sees(r.now.alt, r.now.az)));
+      return { site: s.name, gear: gearName(m.gear.value), order: 'best picks first', count: l.length, targets: l.slice(0, input.limit ?? 15).map(row) };
     }
 
     case 'get_object': {

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Glyph, type Icon } from './icons';
 import { palette, typeReady, type Palette } from './theme';
 
-export type Ink = 'ink' | 'ink2' | 'ink3' | 'ink4' | 'sun' | 'onSolid' | 'g0' | 'g1' | 'g2' | 'g3' | 'g4' | 'g5';
+export type Ink = 'ink' | 'ink2' | 'ink3' | 'ink4' | 'sun' | 'onSolid' | 'good';
 export type Style = 'hero' | 'title' | 'heading' | 'name' | 'body' | 'strong' | 'small' | 'label' | 'figure';
 /** A run of text in one of the app's styles; `one` keeps it to a line */
 export function T({ s = 'body', c, one, as: As = 'div', class: k = '', style, children }: { s?: Style; c?: Ink; one?: boolean; as?: 'div' | 'span' | 'h1' | 'h2' | 'p'; class?: string; style?: Css; children: ComponentChildren }) {

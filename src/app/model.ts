@@ -9,7 +9,7 @@ import { clamp, fmt, mulMV } from '../core/math';
 import { OpenSky, type Opening } from '../core/opensky';
 import { Night, Session, outlook as outlookOf, type Outlook, type Ranked } from '../core/session';
 import { LightPollution, distanceKm, type Domes } from '../core/skyquality';
-import { Clock, dayOf, daysBetween, instant, minutesOf, nightDate, plusDays, zoneOf, type Day, type Site } from '../core/time';
+import { Clock, dayOf, instant, nightDate, plusDays, zoneOf, type Day, type Site } from '../core/time';
 import { Weather, cachedWeather, fetchWeather } from '../core/weather';
 import type { Layers } from '../gl/renderer';
 import { SkyControl } from './control';
@@ -20,12 +20,13 @@ export type Tab = 'tonight' | 'sky' | 'targets' | 'gear' | 'cosmos';
 // ---- remembered between visits
 const read = <T,>(key: string, or: T): T => { try { const s = localStorage.getItem(`astra.${key}`); return s == null ? or : JSON.parse(s); } catch { return or; } };
 const keep = (key: string, v: unknown) => { try { localStorage.setItem(`astra.${key}`, JSON.stringify(v)); } catch { /* private window */ } };
+const SHOWN = { deepSky: true, planets: true, milkyWay: true, ground: true };
 const LAYERS: Layers = { constellations: true, labels: true, deepSky: true, planets: true, milkyWay: true, clouds: true, ground: true, grid: false, frame: true, light: 'real' };
-interface SavedGear { preset?: string; optic: string; aperture: number; focal: number; camera?: string; mount: Mount; barlow: number; minutes: number; imaging: boolean }
+interface SavedGear { preset?: string; optic: string; aperture: number; focal: number; camera?: string; mount: Mount; barlow: number; imaging: boolean }
 function readGear(): Gear {
   const first = GEAR_PRESETS[0].gear, j = read<SavedGear | null>('gear', null); if (!j) return first;
   const preset = GEAR_PRESETS.find((p) => p.id === j.preset), optic = j.optic === 'custom' ? customOptic(j.aperture, j.focal) : OPTICS.find((o) => o.id === j.optic);
-  return optic ? { ...(preset?.gear ?? first), optic, camera: CAMERAS.find((c) => c.id === j.camera) ?? null, mount: j.mount, barlow: j.barlow, minutes: j.minutes, imaging: j.imaging, preset: preset?.id } : first;
+  return optic ? { ...(preset?.gear ?? first), optic, camera: CAMERAS.find((c) => c.id === j.camera) ?? null, mount: j.mount, barlow: j.barlow, imaging: j.imaging, preset: preset?.id } : first;
 }
 interface SavedView { lat: number; lon: number; on: boolean; areas: Opening[] }
 // a new fix of the same garden lands a few metres off
@@ -34,7 +35,7 @@ function readView(s: Site | null) { const v = s && read<SavedView[]>('views', []
 
 export const site = signal<Site | null>(read<Site | null>('site', null));
 export const gear = signal(readGear());
-export const layers = signal<Layers>({ ...LAYERS, ...read<Partial<Layers>>('layers', {}) });
+export const layers = signal<Layers>({ ...LAYERS, ...read<Partial<Layers>>('layers', {}), ...SHOWN });
 export const saved = signal<ReadonlySet<string>>(new Set(read<string[]>('saved', [])));
 red.value = read('red', false);
 /** the part of the sky that can be seen from this place; null until it has been set up here */
@@ -52,10 +53,11 @@ export const about = signal(false);
 /** selected object in the sky view */ export const selected = signal<string | null>(null);
 export const sky = new SkyControl();
 
-// ---- time: live, or a chosen moment of the planned night
+// ---- time. `now` is the real time, and what every screen shows. Only the slider under the live sky moves `time` away
+// from it, and only for that sky: leaving it lets the time go back.
+export const now = signal(Date.now());
 export const live = signal(true);
-export const time = signal(Date.now());
-const minute = computed(() => Math.floor(time.value / 60000));
+export const time = signal(now.value);
 export const today = signal<Day>(site.value ? planningDate(site.value) : dayOf('UTC', Date.now()));
 /** the evening being planned */ export const date = signal<Day>(today.value);
 const zone = computed(() => (site.value ? zoneOf(site.value) : Intl.DateTimeFormat().resolvedOptions().timeZone));
@@ -69,6 +71,9 @@ export const distances = signal<Distances | null>(null);
 export const weather = signal<Weather | null>(null);
 export const weatherState = signal<'loading' | 'ok' | 'stale' | 'offline'>('loading');
 export const session = signal<Session | null>(null);
+/** the moment to judge "at the moment" by: now, or the middle of another night when one is being planned */
+export const moment = computed(() => (date.value === today.value ? now.value : session.value?.night.date === date.value ? session.value.night.middle : now.value));
+const minute = computed(() => Math.floor(moment.value / 60000));
 export const ranked = signal<Ranked[]>([]);
 export const highlights = signal<Ranked[]>([]);
 export const outlooks = signal<Outlook[]>([]);
@@ -100,7 +105,8 @@ export function start() {
   effect(() => { const s = site.value, l = lightPollution.value; domes.value = s && l ? l.domes(s) : null; });
   effect(() => { const s = site.value, c = catalog.value, l = lightPollution.value, o = shaping.value ? session.peek()?.open : open.value, g = gear.value, w = weather.value, d = date.value; if (s && c && l) void compute(s, g, w, d, c, l, o?.on ? o : NO_VIEW); });
   effect(() => { const s = site.value, w = weather.value, d = today.value; if (s) void week(s, w, d); });
-  // re-judge "now" when the clock moves on, or once a drag through the night settles
+  // re-judge "now" when the clock moves on
+  effect(() => { if (tab.value !== 'sky') leaveSky(); });
   effect(() => { minute.value; const s = session.value; const t = setTimeout(() => void rejudge(s), 200); return () => clearTimeout(t); });
   setInterval(tick, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
@@ -119,7 +125,7 @@ async function compute(s: Site, g: Gear, w: Weather | null, d: Day, c: Catalog, 
     session.value = x; outlook.value = outlookOf(n, w);
   });
   await breathe(); if (mine !== job) return;
-  const now = x.snapshot(time.peek()), all = await through([...now.solarTargets(), ...c.planned], (t) => x.rank(t, now), () => mine === job);
+  const at = x.snapshot(moment.peek()), all = await through([...at.solarTargets(), ...c.planned], (t) => x.rank(t, at), () => mine === job);
   if (!all) return;
   all.sort((a, b) => b.pick - a.pick);
   batch(() => { ranked.value = all; highlights.value = x.highlights(all, 8); });
@@ -128,7 +134,7 @@ let judging = 0;
 async function rejudge(s: Session | null) {
   const list = ranked.peek(), mine = ++judging, same = () => mine === judging && session.peek() === s && ranked.peek() === list;
   if (!s || !list.length || document.hidden) return;
-  const now = s.snapshot(time.peek()), n = await through(list, (r) => s.refresh(r, now), same);
+  const at = s.snapshot(moment.peek()), n = await through(list, (r) => s.refresh(r, at), same);
   if (n && same()) ranked.value = n;
 }
 let weeks = 0;
@@ -161,7 +167,9 @@ function adopt(w: Weather) {
 }
 /** Called when the page comes back to the front */
 function resume() {
-  if (live.peek()) { time.value = Date.now(); retime(); }
+  const away = Date.now() - now.peek(); now.value = Date.now();
+  // after a while away, the app opens on the present
+  if (live.peek() || away > 30 * 60000) goLive();
   const w = weather.peek();
   if (site.peek() && ((!w && weatherState.peek() !== 'loading') || (w && Date.now() - w.fetched > 90 * 60000))) void refreshWeather();
 }
@@ -173,21 +181,24 @@ function planningDate(s: Site): Day {
   return dayOf(zoneOf(s), now) !== d && sunUp ? plusDays(d, 1) : d;
 }
 function retime() { const s = site.peek(); if (!s) return; const was = date.peek() === today.peek(); today.value = planningDate(s); if (was || live.peek()) date.value = today.value; }
-function tick() { if (!live.peek() || document.hidden) return; time.value = Date.now(); if (minute.peek() % 5 === 0) retime(); }
+function tick() { if (document.hidden) return; batch(() => { now.value = Date.now(); if (live.peek()) { time.value = now.peek(); if (Math.floor(now.peek() / 60000) % 5 === 0) retime(); } }); }
 export function choose(t: number) { batch(() => { live.value = false; time.value = Math.round(t); }); }
-export function goLive() { batch(() => { live.value = true; time.value = Date.now(); retime(); }); }
+export function goLive() {
+  const s = site.peek();
+  batch(() => { live.value = true; time.value = now.value = Date.now(); if (s) today.value = planningDate(s); date.value = today.value; });
+}
+const evening = (d: Day) => instant(zoneOf(site.peek()!), d, 22 * 60);
+/** The sky is no longer in front: its slider goes back to where it started */
+export function leaveSky() { if (date.peek() === today.peek()) goLive(); else choose(evening(date.peek())); }
 export function plan(d: Day) {
-  const s = site.peek(); if (d === date.peek() || !s) return;
-  if (d === today.peek()) { goLive(); return; }
-  // keep the same clock time when a moment was chosen; otherwise start at 22:00
-  const z = zoneOf(s), t = live.peek() ? instant(z, d, 22 * 60) : instant(z, plusDays(dayOf(z, time.peek()), daysBetween(date.peek(), d)), minutesOf(z, time.peek()));
-  batch(() => { live.value = false; time.value = t; date.value = d; });
+  if (d === date.peek() || !site.peek()) return;
+  if (d === today.peek()) goLive(); else batch(() => { choose(evening(d)); date.value = d; });
 }
 
 // ---- choices
 export function setGear(g: Gear) {
   gear.value = g;
-  keep('gear', { preset: g.preset, optic: g.optic.id, aperture: g.optic.aperture, focal: g.optic.focal, camera: g.camera?.id, mount: g.mount, barlow: g.barlow, minutes: g.minutes, imaging: g.imaging } satisfies SavedGear);
+  keep('gear', { preset: g.preset, optic: g.optic.id, aperture: g.optic.aperture, focal: g.optic.focal, camera: g.camera?.id, mount: g.mount, barlow: g.barlow, imaging: g.imaging } satisfies SavedGear);
 }
 export function setLayers(l: Partial<Layers>) { layers.value = { ...layers.peek(), ...l }; keep('layers', layers.peek()); }
 /** While its edges are being dragged; `keepView` saves it */
@@ -204,7 +215,7 @@ export function toggleSaved(key: string) { const n = new Set(saved.peek()); if (
 
 export function moveTo(s: Site) {
   batch(() => {
-    site.value = s; keep('site', s); myView.value = readView(s); shaping.value = false; selected.value = null; live.value = true; time.value = Date.now();
+    site.value = s; keep('site', s); myView.value = readView(s); shaping.value = false; selected.value = null; live.value = true; time.value = now.value = Date.now();
     today.value = planningDate(s); date.value = today.value; picking.value = false;
   });
 }
@@ -232,15 +243,15 @@ export function locate(): Promise<'denied' | 'unknown' | null> {
 // ---- looking things up
 export function rankedOf(key: string): Ranked | null {
   const r = ranked.peek().find((x) => x.target.key === key), s = session.peek(); if (r || !s) return r ?? null;
-  const now = s.snapshot(time.peek()), t = s.find(key, now);
-  return t ? s.rank(t, now) : null;
+  const at = s.snapshot(moment.peek()), t = s.find(key, at);
+  return t ? s.rank(t, at) : null;
 }
 export function showInSky(key: string) {
-  const s = session.peek(); if (!s || !s.find(key, s.snapshot(time.peek()))) return;
+  const s = session.peek(), at = s?.snapshot(time.peek()), found = at && s!.find(key, at); if (!s || !at || !found) return;
   batch(() => {
-    // if it's below the horizon now, go to when it's best
-    const r = rankedOf(key);
-    if (r?.best && (r.now.alt < 5 || !s.open.sees(r.now.alt, r.now.az))) choose(r.best.t);
+    // the sky opens on the time it already shows; when the target can't be seen then, on when it's best
+    const h = at.frame.altAz(found.vec), best = rankedOf(key)?.best;
+    if (best && (at.sun.alt > -8 || h.alt < 5 || !s.open.sees(h.alt, h.az))) choose(best.t);
     selected.value = key; opened.value = null; shaping.value = false; searching.value = false; tab.value = 'sky';
     const n = s.snapshot(time.peek()), t = s.find(key, n)!;
     sky.follow.value = false; sky.aim(worldToAltAz(refracted(mulMV(HOR2WORLD, mulMV(n.frame.toHor, t.vec)))), aimFov(t));

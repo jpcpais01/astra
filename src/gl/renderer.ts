@@ -5,7 +5,7 @@ import { KM_PER_AU, jupiterMoons, type BodyState } from '../core/ephemeris';
 import { D2R, EQ2GAL, R2D, V3, add, angSep, bvToRgb, clamp, dot, length, mul, mulMM, mulMV, normalize, transpose, type M3 } from '../core/math';
 import type { OpenSky, SkyLight } from '../core/opensky';
 import { zoomLimit, type Snapshot } from '../core/session';
-import { NATURAL_SKY, magToNL, twilightMag, type Domes } from '../core/skyquality';
+import { NATURAL_SKY, magToNL, moonThrough, twilightMag, type Domes } from '../core/skyquality';
 import { GLOW_LAYOUT, glowVertices, glows } from './deepsky';
 import type { SkyPhoto } from './photos';
 import { Program } from './program';
@@ -82,6 +82,8 @@ export class SkyRenderer {
   private photoTextures = new Map<SkyPhoto, WebGLTexture>();
   private view: WebGLTexture | null = null; private viewOf: OpenSky | null = null;
   private empty!: WebGLTexture;
+  /** how far the clouds have moved */ private drift = 0;
+  private last = 0;
   private dome: WebGLTexture | null = null; private domeOf: Domes | null = null;
   private lost = false;
   /** a picture has arrived since the last frame, or the graphics came back */ stale = true;
@@ -177,16 +179,18 @@ export class SkyRenderer {
     const vp = cam.viewProjection(), perfect = s.light === 'perfect', px = height / cam.height /* device pixels per CSS pixel */, pxPerDeg = cam.pxPerDeg * px;
     for (const [k, t] of this.photoTextures) if (!f.photos.includes(k)) { gl.deleteTexture(t); this.photoTextures.delete(k); }
     // zooming in is looking through the gear, so passing cloud no longer hides the target
-    const near = clamp((cam.fov - 12) / 25, 0, 1), cloud = on.clouds ? snap.ctx.cloud * near : 0, wind = Math.max(2, snap.hour?.wind ?? 8) * 0.00035;
+    const near = clamp((cam.fov - 12) / 25, 0, 1), cloud = on.clouds ? snap.ctx.cloud * near : 0;
+    // adds up as time passes, so moving to an hour with another wind doesn't make the clouds leap
+    this.drift += Math.max(2, snap.hour?.wind ?? 8) * 0.00035 * clamp(time - this.last, 0, 1); this.last = time;
 
     const air = (q: Program) => {
-      q.set('uK', snap.ctx.k); q.set('uCloud', cloud); q.set('uCloudTime', time); q.set2('uWind', wind * 0.8, wind * 0.35);
+      q.set('uK', snap.ctx.k); q.set('uCloud', cloud); q.set('uCloudTime', 1); q.set2('uWind', this.drift * 0.8, this.drift * 0.35);
       q.set('uGround', on.ground); q.set('uClouds', on.clouds); q.set('uRed', f.red);
     };
     const light = (q: Program) => {
       const nat = magToNL(NATURAL_SKY), tm = twilightMag(snap.sun.alt), tw = tm == null ? 0 : magToNL(tm);
       q.set3('uSunDir', mulMV(s.world, snap.sun.vec)); q.set3('uMoonDir', mulMV(s.world, snap.moon.vec));
-      q.set('uMoonPhase', snap.moon.phaseAngle); q.set('uMoonUp', snap.moon.alt > -0.5 && !perfect); q.set('uSunAlt', snap.sun.alt);
+      q.set('uMoonPhase', snap.moon.phaseAngle); q.set('uMoonThrough', perfect ? 0 : moonThrough(snap.moon.alt, snap.ctx.k)); q.set('uSunAlt', snap.sun.alt);
       q.set('uNatNL', nat); q.set('uArtNL', Math.max(0, magToNL(snap.sqm) - nat)); q.set('uTwNL', tw);
       // partial dark adaptation at night; by day the eye adapts fully, so the blue never burns out
       q.set('uAdapt', Math.max(12500 * (Math.max(magToNL(snap.ctx.zenith), 40) / 60) ** 0.8, tw * 1.35));

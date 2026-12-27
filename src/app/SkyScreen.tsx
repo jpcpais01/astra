@@ -125,13 +125,9 @@ function LayerSheet() {
       <Rule style={{ margin: '6px 0' }} />
       <Switch title="Constellations" on={l.constellations} onChange={(constellations) => m.setLayers({ constellations })} />
       <Switch title="Names" on={l.labels} onChange={(labels) => m.setLayers({ labels })} />
-      <Switch title="Deep-sky objects" on={l.deepSky} onChange={(deepSky) => m.setLayers({ deepSky })} />
-      <Switch title="Planets" on={l.planets} onChange={(planets) => m.setLayers({ planets })} />
-      <Switch title="Milky Way" on={l.milkyWay} onChange={(milkyWay) => m.setLayers({ milkyWay })} />
-      <Switch title="Clouds" note="As forecast for the chosen time" on={l.clouds} onChange={(clouds) => m.setLayers({ clouds })} />
-      <Switch title="Ground" on={l.ground} onChange={(ground) => m.setLayers({ ground })} />
-      <Switch title="My gear's frame" note="Around photos and the selected object, at true size" on={l.frame} onChange={(frame) => m.setLayers({ frame })} />
-      <Switch title="Height and compass grid" on={l.grid} onChange={(grid) => m.setLayers({ grid })} />
+      <Switch title="Clouds" on={l.clouds} onChange={(clouds) => m.setLayers({ clouds })} />
+      <Switch title="My gear's frame" note="What fits in one picture" on={l.frame} onChange={(frame) => m.setLayers({ frame })} />
+      <Switch title="Grid" on={l.grid} onChange={(grid) => m.setLayers({ grid })} />
     </div></Sheet>
   );
 }
@@ -150,7 +146,7 @@ function SkySearch({ s }: { s: Session }) {
   return (
     <div class="k-search" ref={box} role="dialog" aria-label="Search the sky" tabIndex={-1}>
       <form class="k-search-top" onSubmit={(e) => { e.preventDefault(); const first = find()[0]; if (first) go(first.t); }}><RoundButton i="back" label="Back" onClick={close} /><Field value={query} hint="Find in the sky" i="search" focus onChange={setQuery} /></form>
-      <div class="k-found">{found.map(({ t, h }) => <Choice key={t.key} title={t.name} note={`${typeName(t)} · ${h.alt > 0 ? `${fmt(h.alt)}° up now${m.open.value.sees(h.alt, h.az) ? '' : ', outside your view'}` : 'below the horizon now'}`} onClick={() => go(t)} />)}</div>
+      <div class="k-found">{found.map(({ t, h }) => <Choice key={t.key} title={t.name} note={`${typeName(t)} · ${h.alt > 0 ? `${fmt(h.alt)}° up${m.open.value.sees(h.alt, h.az) ? '' : ', outside your view'}` : 'below the horizon'}`} onClick={() => go(t)} />)}</div>
     </div>
   );
 }

@@ -1,15 +1,24 @@
 // How well can this observer see or image this object, from here, at this moment?
 // Visual: contrast against the local sky vs the eye's threshold (a compact fit to Blackwell 1946 / Clark 1990), stellar
-// limiting magnitude for points, resolution vs seeing for planets. Imaging: per-pixel SNR after the planned integration.
+// limiting magnitude for points, resolution vs seeing for planets. Imaging: per-pixel SNR after an hour, and the exposure that follows from it.
 import type { Target } from './catalog';
 import { areaM2, dawes, fieldOf, isImaging, magnifications, maxSub, mountOf, smartOf, type Field, type Filter, type Gear, type Magnification, type Optic, type SmartScope } from './gear';
 import { clamp, fmt, fmtSize } from './math';
 import { airmass, nelm } from './skyquality';
 
 export interface Conditions { skySB: number; k: number; seeing: number; alt: number; az: number; sunAlt: number; lat: number }
-export interface Verdict { score: number; grade: number; notes: string[]; detail: [string, string][] }
-export const GRADES = ['Not visible', 'Marginal', 'Fair', 'Good', 'Great', 'Superb'];
-export const gradeOf = (s: number) => (s >= 85 ? 5 : s >= 70 ? 4 : s >= 55 ? 3 : s >= 42 ? 2 : s >= 28 ? 1 : 0);
+/** How much a target asks of you: the one judgement the app shows */
+export type Effort = 'easy' | 'medium' | 'hard' | 'out';
+export interface Verdict {
+  score: number; notes: string[]; detail: [string, string][]; /** exposure that makes a good picture of a deep-sky object */ minutes?: number;
+  effort: Effort; /** "20 min" of exposure, or how easy it is to see */ label: string;
+}
+/** The most exposure worth suggesting for one night */
+export const LONGEST = 300;
+const STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 150, 180, 240, 300];
+export const fmtMinutes = (m: number) => (m < 60 ? `${m} min` : `${fmt(m / 60, m % 60 ? 1 : 0)} h`);
+/** exposure the signal is judged at; what a target needs follows from it */
+const JUDGED = 60;
 
 const BOOST: Record<string, number> = { galaxy: 1, 'galaxy-group': 0.6, globular: 1.6, open: 1.8, 'cluster+neb': 1.2, planetary: 0.4, nebula: 0.4, reflection: 0.3, remnant: 0.2, asterism: 1.6, double: 2, star: 2, dark: -2 };
 /** Objects that shine in H-alpha and O III, where a dual-band filter wins */
@@ -30,11 +39,16 @@ function pointLimit(g: Gear, m: Magnification, sky: number) {
 const toScore = (logMargin: number) => clamp(50 + 40 * logMargin, 0, 100);
 const seeingAt = (c: Conditions) => c.seeing * airmass(Math.max(c.alt, 5)) ** 0.6;
 
-export const verdict = (score: number, notes: string[], detail: [string, string][]): Verdict => ({ score, grade: gradeOf(score), notes, detail });
-function finish(score: number, c: Conditions, notes: string[], detail: [string, string][]) {
-  if (c.alt < 0) return verdict(0, ['Below the horizon'], detail);
+export const verdict = (score: number, notes: string[], detail: [string, string][], minutes?: number): Verdict => {
+  const effort: Effort = minutes != null ? (score <= 0 || minutes > LONGEST ? 'out' : minutes <= 30 ? 'easy' : minutes <= 120 ? 'medium' : 'hard') : score >= 65 ? 'easy' : score >= 48 ? 'medium' : score >= 30 ? 'hard' : 'out';
+  const label = effort === 'out' ? (score <= 0 ? 'Not up' : minutes != null ? `Over ${fmtMinutes(LONGEST)}` : 'Too faint') : minutes != null ? fmtMinutes(minutes) : { easy: 'Easy', medium: 'Visible', hard: 'Hard' }[effort];
+  return { score, notes, detail, minutes, effort, label };
+};
+function finish(score: number, c: Conditions, notes: string[], detail: [string, string][], need?: number) {
+  const minutes = need == null ? undefined : STEPS.find((s) => s >= need * 0.9) ?? Infinity;
+  if (c.alt < 0) return verdict(0, ['Below the horizon'], detail, minutes);
   if (c.alt < 15) { score *= 0.55 + 0.03 * c.alt; notes.unshift(`Low in the sky at ${fmt(c.alt)}°`); }
-  return verdict(Math.round(score), notes, detail);
+  return verdict(Math.round(score), notes, detail, minutes);
 }
 
 /** Judges the view through clear air. Clouds are reported separately, so a cloudy forecast doesn't hide what is up. */
@@ -51,7 +65,7 @@ function evalVisual(t: Target, g: Gear, c: Conditions): Verdict {
       if (t.kind === 'moon') s = Math.max(s, eye ? 78 : 92);
       best = Math.max(best, s);
     }
-    if (!eye) detail.push(['Finest detail', `${fmt(Math.max(dawes(g), see), 1)}″`]);
+    if (!eye) detail.push(['Finest detail', `${fmt(Math.max(dawes(g), see), 1)}"`]);
     if (see > 2.5 && t.kind === 'planet' && !eye) notes.push('Unsteady air will blur detail');
     if (c.sunAlt > -6 && (t.mag ?? 0) > -3) notes.push('The sky is still bright');
     return finish(best, c, notes, detail);
@@ -88,12 +102,12 @@ function evalImaging(t: Target, g: Gear, c: Conditions): Verdict {
   if (t.body) {
     const res = Math.max(dawes(g), seeingAt(c) * 0.55, 2.2 * f.scale), diam = t.diam ?? 1, px = diam / f.scale;
     let s = toScore(Math.log10(Math.max(diam / res, 0.05) / 3));
-    detail.push(['Disk on sensor', `${fmt(px)} px`], ['Finest detail', `${fmt(res, 1)}″`]);
+    detail.push(['Disk on sensor', `${fmt(px)} px`], ['Finest detail', `${fmt(res, 1)}"`]);
     if (t.kind === 'moon') { s = Math.max(s, 80); if (diam / 3600 > f.h) notes.push('Needs a mosaic for the full disk'); }
     else if (px < 25) notes.push(`Small: only ${fmt(px)} pixels across`);
     return finish(s, c, notes, detail);
   }
-  const x = airmass(Math.max(c.alt, 1)), [sub, limit] = maxSub(g, c.lat, c.alt, c.az), n = Math.max(1, Math.floor((g.minutes * 60) / sub));
+  const x = airmass(Math.max(c.alt, 1)), [sub, limit] = maxSub(g, c.lat, c.alt, c.az), n = Math.max(1, Math.floor((JUDGED * 60) / sub));
   // a dual-band filter keeps an emission nebula's light and drops most of the sky's
   const narrow = !!smartOf(g)?.filters.some((q) => q.narrow) && isEmission(t.type);
   const area = areaM2(g) * g.optic.transmission * (cam.mono ? 1 : 0.6);
@@ -109,8 +123,13 @@ function evalImaging(t: Target, g: Gear, c: Conditions): Verdict {
   if (c.skySB < 19.5 && !narrow) notes.push(isEmission(t.type) ? 'Bright sky: a narrowband filter helps' : 'Bright sky: give it more time');
   if (!mountOf(g).tracks) notes.push('Untracked: short exposures only');
   detail.push(['Signal to noise', `${fmt(snr, snr < 10 ? 1 : 0)} per pixel`], ['Exposures', `${fmt(n)} × ${fmt(sub, sub < 5 ? 1 : 0)} s`], ['Exposure limit', limit], ['Fills', `${Math.round(Math.min(fill, 9.99) * 100)}% of the frame`]);
-  return finish(toScore(lm), c, notes, detail);
+  return finish(toScore(lm), c, notes, detail, exposureFor(lm));
 }
+/**
+ * Minutes that make a picture worth keeping. Signal over noise grows with the square root of time, but the judgement is of
+ * an object's average surface: a faint one shows its bright heart sooner, and even a bright one gains from a proper stack.
+ */
+const exposureFor = (lm: number) => Math.max(10, JUDGED * (10 ** (2 * (0.2 - lm))) ** 0.6);
 
 /** Panels needed to cover a target, with 15% overlap */
 export function mosaic(t: Target, f: Field): [number, number] {

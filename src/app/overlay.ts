@@ -8,7 +8,7 @@ import type { OpenSky } from '../core/opensky';
 import { bodyTarget, zoomLimit } from '../core/session';
 import { glows } from '../gl/deepsky';
 import type { Layers, SkyScene } from '../gl/renderer';
-import { FONT, alpha, gradeOf, type Palette } from './theme';
+import { FONT, alpha, type Palette } from './theme';
 
 /** One thing on screen that can be named and tapped */
 interface Mark { key: string; x: number; y: number; radius: number; name: string; kind: Kind; weight: number; dso?: Target; star?: boolean; saved?: boolean }
@@ -140,7 +140,7 @@ export class SkyOverlay {
     for (const m of all) if (m.saved) {
       // clear of the ring when it is the chosen one
       const r = m.key === selected?.key ? Math.max(18, Math.min(m.radius, 40)) : Math.min(m.radius, 40), x = m.x + r + 7, o = { key: m.key };
-      if (m.radius < 26 && m.kind !== 'moon') { dot2(m.x, m.y, 4.5, 'rgb(0 0 0 / .5)'); dot2(m.x, m.y, 3, gradeOf(p, 4)); }
+      if (m.radius < 26 && m.kind !== 'moon') { dot2(m.x, m.y, 4.5, 'rgb(0 0 0 / .5)'); dot2(m.x, m.y, 3, p.deep); }
       // beside it, or wherever there is room around it, and on top of other names when there is none
       const placed = label(m.name, x, m.y, 'label', p.ink, o) || label(m.name, m.x, m.y + r + 12, 'label', p.ink, { ...o, center: true }) || label(m.name, m.x, m.y - r - 12, 'label', p.ink, { ...o, center: true })
         || NEARBY.some(([dx, dy]) => label(m.name, x + dx, m.y + dy, 'label', p.ink, o));
@@ -148,9 +148,9 @@ export class SkyOverlay {
     }
     for (const m of all) {
       if (m.saved || m.key === selected?.key || taken.some((t) => holds(t, m.x, m.y))) continue;
-      const named = layers.labels && label(m.name, m.x + Math.min(m.radius, 40) + 7, m.y, m.star || m.dso ? 'label' : 'strong', m.star ? p.ink2 : m.dso ? gradeOf(p, 4) : p.sun, { key: m.key });
+      const named = layers.labels && label(m.name, m.x + Math.min(m.radius, 40) + 7, m.y, m.star || m.dso ? 'label' : 'strong', m.star ? p.ink2 : m.dso ? p.deep : p.sun, { key: m.key });
       // a small ring only where there is a name but nothing to see
-      if ((named || !layers.labels) && m.dso && ((m.radius < 26 && !glows(m.dso)) || m.radius <= 5)) { c.strokeStyle = alpha(gradeOf(p, 4), 0.55); c.lineWidth = 1; c.beginPath(); c.arc(m.x, m.y, 3.5, 0, 7); c.stroke(); }
+      if ((named || !layers.labels) && m.dso && ((m.radius < 26 && !glows(m.dso)) || m.radius <= 5)) { c.strokeStyle = alpha(p.deep, 0.55); c.lineWidth = 1; c.beginPath(); c.arc(m.x, m.y, 3.5, 0, 7); c.stroke(); }
     }
     if (layers.labels && cam.fov < 3) for (const m of scene.moonlets) { const q = cam.project(refracted(mulMV(scene.world, m.vec))); if (q) label(m.name, q.x + 7, q.y, 'label', p.ink2); }
     if (layers.constellations && cam.fov > 22 && scene.snap.sun.alt < -4) for (const [code, k] of cat.constellations) {

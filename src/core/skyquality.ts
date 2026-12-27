@@ -1,6 +1,6 @@
 // Sky background: light pollution, twilight, moonlight and extinction, in V mag/arcsec².
 // Moonlight follows Krisciunas & Schaefer (1991, PASP 103, 1033). Twilight is a fit to measured SQM curves.
-import { D2R, R2D, clamp, lerp, wrap180 } from './math';
+import { D2R, R2D, clamp, lerp, wrap180, smooth } from './math';
 import type { Site } from './time';
 
 export const NATURAL_SKY = 21.9;
@@ -31,12 +31,17 @@ export function twilightMag(sunAlt: number): number | null {
   for (let i = 1; i < TWILIGHT.length; i++) if (sunAlt <= TWILIGHT[i][0]) { const [a0, m0] = TWILIGHT[i - 1], [a1, m1] = TWILIGHT[i]; return lerp(m0, m1, (sunAlt - a0) / (a1 - a0)); }
   return 3;
 }
-export function moonlightNL(phaseAngle: number, rho: number, zTarget: number, zMoon: number, k: number) {
-  if (zMoon > 90) return 0;
+/**
+ * How much of the Moon's light gets through the air, 0..1. Krisciunas & Schaefer's path stops at 5 airmasses, which would
+ * switch a rising Moon on at once; the true path is near 40 at the horizon, so its light grows from nothing.
+ */
+export const moonThrough = (alt: number, k: number) => smooth(-0.8, 0.8, alt) * 10 ** (-0.4 * k * airmass(Math.max(alt, 0)));
+export function moonlightNL(phaseAngle: number, rho: number, zTarget: number, moonAlt: number, k: number) {
+  const through = moonThrough(moonAlt, k); if (through <= 0) return 0;
   const a = Math.abs(phaseAngle), i = 10 ** (-0.4 * (3.84 + 0.026 * a + 4e-9 * a ** 4)), r = Math.max(rho, 0.5);
   const f = 10 ** 5.36 * (1.06 + Math.cos(r * D2R) ** 2) + 10 ** (6.15 - r / 40);
   const x = (z: number) => 1 / Math.sqrt(1 - 0.96 * Math.sin(Math.min(z, 89.9) * D2R) ** 2);
-  return f * i * 10 ** (-0.4 * k * x(zMoon)) * (1 - 10 ** (-0.4 * k * x(zTarget)));
+  return f * i * through * (1 - 10 ** (-0.4 * k * x(zTarget)));
 }
 
 export class SkyContext {
@@ -54,7 +59,7 @@ export class SkyContext {
     if (this.moonAlt > -1) {
       const ma = this.moonAlt * D2R, ta = alt * D2R;
       const rho = Math.acos(clamp(Math.sin(ma) * Math.sin(ta) + Math.cos(ma) * Math.cos(ta) * Math.cos((this.moonAz - az) * D2R), -1, 1)) * R2D;
-      nl += moonlightNL(this.moonPhaseAngle, rho, 90 - Math.max(alt, 0), 90 - this.moonAlt, this.k);
+      nl += moonlightNL(this.moonPhaseAngle, rho, 90 - Math.max(alt, 0), this.moonAlt, this.k);
     }
     return nlToMag(nl);
   }
