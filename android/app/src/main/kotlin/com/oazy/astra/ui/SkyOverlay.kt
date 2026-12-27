@@ -115,7 +115,7 @@ object SkyOverlay {
             if (!force && used.any { it.overlaps(r) }) return false
             used += r; if (key != null) names += r to key; drawText(l, topLeft = o); return true
         }
-        val star = Type.label.copy(color = p.ink2, shadow = shadow); val deep = Type.label.copy(color = p.grade(4), shadow = shadow); val planet = Type.strong.copy(color = p.sun, shadow = shadow)
+        val star = Type.label.copy(color = p.ink2, shadow = shadow); val deep = Type.label.copy(color = p.deep, shadow = shadow); val planet = Type.strong.copy(color = p.sun, shadow = shadow)
 
         // compass points along the horizon
         for ((i, n) in listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW").withIndex()) {
@@ -135,7 +135,7 @@ object SkyOverlay {
         for (m in marks) if (m.saved) {
             // clear of the ring when it is the chosen one
             val r = if (m.key == selected?.key) max(18 * dp, min(m.radius, 40 * dp)) else min(m.radius, 40 * dp)
-            if (m.radius < 26 * dp && m.kind != Kind.MOON) { drawCircle(Color.Black.copy(alpha = 0.5f), 4.5f * dp, Offset(m.x, m.y)); drawCircle(p.grade(4), 3 * dp, Offset(m.x, m.y)) }
+            if (m.radius < 26 * dp && m.kind != Kind.MOON) { drawCircle(Color.Black.copy(alpha = 0.5f), 4.5f * dp, Offset(m.x, m.y)); drawCircle(p.deep, 3 * dp, Offset(m.x, m.y)) }
             val covered = taken.any { it.contains(Offset(m.x, m.y)) }
             // beside it, or wherever there is room around it, and on top of other names when there is none
             val x = m.x + r + 7 * dp
@@ -148,7 +148,7 @@ object SkyOverlay {
             if (m.key == selected?.key || taken.any { it.contains(Offset(m.x, m.y)) }) continue
             val named = layers.labels && label(m.name, m.x + min(m.radius, 40 * dp) + 7 * dp, m.y, when { m.star -> star; m.dso != null -> deep; else -> planet }, key = m.key)
             // a small ring only where there is a name but nothing to see
-            if ((named || !layers.labels) && m.dso != null && (m.radius < 26 * dp && !DeepSkyGlow.glows(m.dso) || m.radius <= 5 * dp)) drawCircle(p.grade(4).copy(alpha = 0.55f), 3.5f * dp, Offset(m.x, m.y), style = Stroke(1 * dp))
+            if ((named || !layers.labels) && m.dso != null && (m.radius < 26 * dp && !DeepSkyGlow.glows(m.dso) || m.radius <= 5 * dp)) drawCircle(p.deep.copy(alpha = 0.55f), 3.5f * dp, Offset(m.x, m.y), style = Stroke(1 * dp))
         }
         if (layers.labels) for (m in scene.moonlets) if (cam.fov < 3) cam.project(refracted(scene.world * m.vec))?.let { label(m.name, it.x.toFloat() + 7 * dp, it.y.toFloat(), star) }
         if (layers.constellations && cam.fov > 22 && scene.snap.sun.alt < -4) for ((code, c) in cat.constellations) {

@@ -10,7 +10,6 @@ import kotlin.math.cos
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -95,7 +94,7 @@ class Snapshot(val t: Long, val site: Site, weather: Weather?, siteSqm: Double, 
 
 fun bodyTarget(b: BodyState) = Target(
     "planet:${b.body.name}", if (b.body == Body.Moon) Kind.MOON else Kind.PLANET, if (b.body == Body.Moon) "The Moon" else b.body.name,
-    if (b.body == Body.Moon) "${(b.phase * 100).roundToInt()}% lit" else "${fmt(b.diam, 1)}″ disk", if (b.body == Body.Moon) "moon" else "planet",
+    if (b.body == Body.Moon) "${(b.phase * 100).roundToInt()}% lit" else "${fmt(b.diam, 1)}\" disk", if (b.body == Body.Moon) "moon" else "planet",
     b.ra, b.dec, b.vec, b.mag, diam = b.diam, common = true, body = b.body, fold = b.body.name.lowercase(),
 )
 
@@ -104,10 +103,8 @@ class Ranked(val target: Target, val now: Moment, val best: Moment?, /** orderin
     val key get() = target.key
 }
 
-class Outlook(val date: LocalDate, val score: Int, val cloud: Double?, val moonLit: Double, val moonPhase: Double, /** longest clear run in the dark hours */ val clear: LongRange?) {
-    val word get() = when { score >= 80 -> "Excellent"; score >= 62 -> "Good"; score >= 42 -> "Mixed"; score >= 22 -> "Poor"; (cloud ?: 0.0) > 0.6 -> "Clouded out"; else -> "Poor" }
-    val grade get() = when { score >= 80 -> 5; score >= 62 -> 4; score >= 42 -> 2; score >= 22 -> 1; else -> 0 }
-}
+/** How a night looks at a glance: average cloud in the dark hours (null without a forecast) and the Moon */
+class Outlook(val date: LocalDate, val cloud: Double?, val moonLit: Double, val moonPhase: Double, /** longest clear run in the dark hours */ val clear: LongRange?)
 
 class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Double, val night: Night, private val catalog: Catalog, /** what can be seen from the spot */ val open: OpenSky = OpenSky()) {
     /** Instants spread over the observing window, with the full sky state at each: closer together when a target may only cross a gap */
@@ -118,15 +115,11 @@ class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Do
     }
     fun snapshot(t: Long, light: SkyLight = SkyLight.REAL) = Snapshot(t, site, weather, sqm, light)
 
-    private val gears = java.util.concurrent.ConcurrentHashMap<Int, Gear>()
-    /** the same kit, with no more exposure time than the target spends in view */
-    private fun within(minutes: Int?) = if (minutes == null || !gear.isImaging || minutes >= gear.minutes) gear else gears.getOrPut(minutes) { gear.copy(minutes = minutes.coerceAtLeast(1)) }
-
-    private fun moment(t: Target, s: Snapshot, minutes: Int?): Moment {
+    private fun moment(t: Target, s: Snapshot): Moment {
         // the Moon and planets move against the stars, so take their place at that instant
         val live = t.body?.let { b -> bodyTarget(if (b == Body.Moon) s.moon else s.planets.first { it.body == b }) } ?: t
         val h = s.frame.altAz(live.vec)
-        val seen = evaluate(live, within(minutes), s.conditions(h))
+        val seen = evaluate(live, gear, s.conditions(h))
         return Moment(s.t, h.alt, h.az, if (h.alt < 0 || open.sees(h.alt, h.az)) seen else Verdict(0, listOf("Outside your view"), seen.detail, seen.margin), s.hour?.let { it.cloud / 100 })
     }
 
@@ -138,12 +131,12 @@ class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Do
         val minutes = if (open.on) (up.size * STEP / 60000).toInt() else null
         val tries = if (minor) listOfNotNull(up.maxByOrNull { (s, alt) -> (min(alt, 60.0) + 20) * (1 - 0.7 * s.ctx.cloud) * if (s.moon.alt > 0) 1 - 0.3 * s.moon.phase else 1.0 }) else if (up.size > 17) List(17) { up[it * (up.size - 1) / 16] } else up
         for ((s, alt) in tries) {
-            val m = moment(t, s, minutes)
-            // prefer clear and high: the same grade is worth more nearer the zenith
+            val m = moment(t, s)
+            // prefer clear and high: the same score is worth more nearer the zenith
             val value = (m.verdict.score + alt * 0.06) * (1 - 0.7 * (m.cloud ?: 0.0)) + 0.01
             if (value > bestValue) { bestValue = value; best = m }
         }
-        return Ranked(t, moment(t, now, minutes), best, best?.let { pick(t, it) } ?: -1.0, minutes)
+        return Ranked(t, moment(t, now), best, best?.let { pick(t, it) } ?: -1.0, minutes)
     }
 
     /** A show-piece ordering: how good it will look, how sought-after it is and how well it fits the frame */
@@ -169,7 +162,7 @@ class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Do
 
 
     /** Re-judges the current moment only; the night's best times stay as they are */
-    fun refresh(all: List<Ranked>, now: Snapshot): List<Ranked> = all.map { Ranked(it.target, moment(it.target, now, it.minutes), it.best, it.pick, it.minutes) }
+    fun refresh(all: List<Ranked>, now: Snapshot): List<Ranked> = all.map { Ranked(it.target, moment(it.target, now), it.best, it.pick, it.minutes) }
 
     /** The best few, kept varied: no more than three of a type, and never two in the same patch of sky */
     fun highlights(all: List<Ranked>, count: Int): List<Ranked> {
@@ -177,7 +170,7 @@ class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Do
         for (r in all) {
             if (out.size >= count) break
             val b = r.best ?: continue
-            if (b.verdict.grade < 2 || r.target.kind == Kind.STAR) continue
+            if (b.verdict.effort > Effort.MEDIUM || r.target.kind == Kind.STAR) continue
             if (out.count { it.target.type == r.target.type } >= 3) continue
             if (out.any { angSep(it.target.vec, r.target.vec) < 1.5 }) continue
             out += r
@@ -222,11 +215,6 @@ class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Do
             val hours = dark.map { weather?.at(it.t) }
             val known = hours.filterNotNull()
             val cloud = if (known.size < dark.size / 2 || known.isEmpty()) null else known.map { it.cloud / 100 }.average()
-            var s = 100 * (1 - (cloud ?: 0.0)).pow(1.15)
-            val moonUp = dark.count { it.moonAlt > 0 } / dark.size.toDouble()
-            s -= 24 * night.moonLit * moonUp
-            if (known.isNotEmpty()) s -= clamp((known.map { it.seeing }.average() - 1.8) * 6, 0.0, 12.0)
-            if (!night.hasDarkness) s = min(s, 45.0)
             // longest run under 30% cloud
             var run: Int = -1; var best: IntRange? = null
             for (i in 0..dark.size) {
@@ -234,7 +222,7 @@ class Session(val site: Site, val gear: Gear, val weather: Weather?, val sqm: Do
                 if (ok && run < 0) run = i
                 if (!ok && run >= 0) { val r = run..(i - 1); if (best == null || r.last - r.first > best.last - best.first) best = r; run = -1 }
             }
-            return Outlook(night.date, clamp(s, 0.0, 100.0).roundToInt(), cloud, night.moonLit, night.moonPhase, best?.takeIf { it.last - it.first >= 4 }?.let { dark[it.first].t..dark[it.last].t })
+            return Outlook(night.date, cloud, night.moonLit, night.moonPhase, best?.takeIf { it.last - it.first >= 4 }?.let { dark[it.first].t..dark[it.last].t })
         }
     }
 }

@@ -36,14 +36,15 @@ class Constellation(val name: String, val vec: V3, val rank: Int, val lines: Lis
 class City(val name: String, val country: String, val lat: Double, val lon: Double, val fold: String)
 
 val TYPE_NAMES = mapOf(
-    "galaxy" to "Galaxy", "galaxy-group" to "Galaxy group", "globular" to "Globular cluster", "open" to "Open cluster",
-    "cluster+neb" to "Cluster with nebula", "planetary" to "Planetary nebula", "nebula" to "Emission nebula",
-    "reflection" to "Reflection nebula", "remnant" to "Supernova remnant", "dark" to "Dark nebula", "asterism" to "Asterism",
+    "galaxy" to "Galaxy", "galaxy-group" to "Galaxy group", "globular" to "Globular cluster", "open" to "Star cluster",
+    "cluster+neb" to "Nebula", "planetary" to "Planetary nebula", "nebula" to "Nebula",
+    "reflection" to "Nebula", "remnant" to "Supernova remnant", "dark" to "Dark nebula", "asterism" to "Asterism",
     "double" to "Double star", "star" to "Star", "planet" to "Planet", "moon" to "Moon",
 )
 fun typeName(t: Target) = TYPE_NAMES[t.type] ?: "Object"
 
 private val MARKS = Regex("\\p{Mn}+")
+private val ZEROS = Regex("^(C|B|M|H|Mel)0+")
 private val SPACES = Regex("\\s+")
 /** Folds accents, case and spacing for search */
 fun fold(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(MARKS, "").lowercase().replace(SPACES, " ").trim()
@@ -110,7 +111,7 @@ class Catalog(val stars: Stars, val starNames: List<StarName>, val constellation
                 val id = o.getString("id"); val m = o.num("m")?.toInt(); val e = Showpieces.entries[id]
                 val common = e?.name ?: o.str("n")
                 val title = common ?: if (m != null) "M$m" else id
-                val alias = listOfNotNull(m?.let { "M$it" }, id).filter { it != title }.joinToString(" · ")
+                val alias = listOfNotNull(m?.let { "M$it" }, id.takeIf { m == null || !it.startsWith("Mel") }?.replace(ZEROS, "$1")).filter { it != title }.joinToString(" · ")
                 val ra = o.getDouble("ra"); val dec = o.getDouble("de"); val a = e?.a ?: o.num("a")
                 Target(
                     "dso:$id", Kind.DSO, title, alias, e?.type ?: o.getString("t"), ra, dec, radecToVec(ra, dec), e?.mag ?: o.num("v"),

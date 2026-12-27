@@ -46,6 +46,15 @@ class SessionTest {
     }
     private fun hm(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(lisbon.zone).let { "%02d:%02d".format(it.hour, it.minute) }
 
+    /** The eye's setting and the light it sees have to rise together, or a rising Moon flashes */
+    @Test fun moonriseWithoutAFlash() {
+        val s = session(lisbon, preset("dwarf3"), LocalDate.of(2026, 12, 27)); val rise = s.night.moonrise!!
+        fun steps(f: (Snapshot) -> Double) = (-60..90).map { f(s.snapshot(rise + it * 60000L, SkyLight.entries.first { l -> l != SkyLight.REAL && l != SkyLight.PERFECT })) }
+        for (alt in listOf(20.0, 45.0, 90.0)) for (az in listOf(60.0, 180.0, 270.0))
+            steps { it.ctx.brightnessAt(alt, az) }.zipWithNext { a, b -> assertTrue("$a to $b mag in a minute", abs(a - b) < 0.06) }
+        assertEquals(0.0, moonThrough(-1.0, 0.2), 0.0); assertTrue(moonThrough(0.0, 0.2) < 0.01); assertTrue(moonThrough(60.0, 0.2) > 0.75)
+    }
+
     @Test fun summerAndWinterTime() {
         // a place picked from the list, with no forecast yet to say what its time zone is
         val s = Site(38.7223, -9.1393, 50.0, "Lisbon", "PT")
@@ -86,6 +95,15 @@ class SessionTest {
         assertTrue(score(alentejo, 33) > score(lisbon, 33) + 15)
     }
 
+    @Test fun exposureTable() {
+        for ((name, site, d) in listOf(Triple("Lisbon Moon", lisbon, LocalDate.of(2026, 12, 27)), Triple("Lisbon", lisbon, LocalDate.of(2027, 1, 7)), Triple("Alentejo", alentejo, LocalDate.of(2027, 1, 7)), Triple("Lisbon July", lisbon, LocalDate.of(2027, 7, 4)))) {
+            val s = session(site, preset("dwarf3"), d); val at = s.snapshot(s.night.middle)
+            val r = (at.solarTargets() + catalog.planned).map { s.rank(it, at) }.sortedByDescending { it.pick }
+            println("== $name possible ${r.count { it.best?.verdict?.possible == true }}")
+            println(r.filter { it.target.kind == Kind.DSO && (it.target.tier > 0) && it.best != null }.joinToString("; ") { "${it.target.name} ${it.best!!.verdict.label}" })
+        }
+    }
+
     @Test fun search() {
         assertEquals(31, catalog.search("m31").first().messier)
         assertEquals(31, catalog.search("Andromeda gal").first().messier)
@@ -100,18 +118,18 @@ class SessionTest {
         for (i in 0..144 step 12) assertEquals(Ephemeris.Frame(s.night.samples[i].t, lisbon).altAz(t.vec).alt, curve[i], 0.02)
     }
 
-    @Test fun cloudsMoveTheBestTimeButKeepTheGrade() {
+    @Test fun cloudsMoveTheBestTimeButNotTheEffort() {
         val night = Night(alentejo, LocalDate.of(2026, 12, 9))
         fun hours(cloud: (Int) -> Double) = Weather(List(30) { Hour(night.start + (it - 2) * HOUR, cloud(it), 0.0, 0.0, 0.0, 8.0, 60.0, 2.0, 5.0, 8.0, 60.0, 0.0, null) }, 200.0, "Europe/Lisbon", 0)
         // overcast until 01:00, then clear
         val w = hours { if (it < 15) 95.0 else 5.0 }
         val s = session(alentejo, preset("dwarf3"), w = w)
         val m31 = s.rank(catalog.dsos.first { it.messier == 31 }, s.snapshot(night.middle))
-        assertTrue(m31.best!!.cloud!! < 0.3 && m31.best!!.verdict.grade >= 3)
+        assertTrue(m31.best!!.cloud!! < 0.3 && m31.best!!.verdict.effort <= Effort.MEDIUM)
         val o = Session.outlook(night, w)
         assertNotNull(o.clear); assertTrue(abs(o.clear!!.first - (night.start + 13 * HOUR)) < HOUR)
-        assertTrue(Session.outlook(night, hours { 0.0 }).score > 90)
-        assertEquals("Clouded out", Session.outlook(night, hours { 100.0 }).word)
+        assertEquals(0.0, Session.outlook(night, hours { 0.0 }).cloud!!, 1e-9)
+        assertTrue(Session.outlook(night, hours { 100.0 }).clear == null)
     }
 
     @Test fun cameraRoundTrip() {
@@ -152,7 +170,7 @@ class SessionTest {
         assertTrue(o.sees(b.alt, b.az))
         // and judged by it at any moment, with no more exposure than the time in view
         val late = s.night.samples.first { x -> s.path(orion)[((x.t - s.night.start) / 600000).toInt()].let { it.alt > 20 && !o.sees(it.alt, it.az) } }
-        assertEquals(0, s.rank(orion, s.snapshot(late.t)).now.verdict.grade)
+        assertTrue(!s.rank(orion, s.snapshot(late.t)).now.verdict.possible)
         val seen = s.inView(s.path(orion)); assertTrue(seen.any { b.t in it })
         assertEquals(seen.sumOf { it.last - it.first } / 60000.0, s.rank(orion, s.snapshot(b.t)).minutes!!.toDouble(), 20.0)
         val i = ((b.t - s.night.start) / 600000).toInt(); assertEquals(b.az, s.path(orion)[i].az, 4.0); assertEquals(b.alt, s.path(orion)[i].alt, 3.0)

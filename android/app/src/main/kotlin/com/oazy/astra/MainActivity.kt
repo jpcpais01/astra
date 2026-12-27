@@ -61,6 +61,7 @@ private fun App(m: AstraModel) {
             val window = (context as? android.app.Activity)?.window; val awake = m.tab == Tab.SKY
             DisposableEffect(awake) { if (awake) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) } }
 
+            LaunchedEffect(m.tab) { if (m.tab != Tab.SKY) m.leaveSky() }
             BackHandler(m.tab != Tab.TONIGHT) { m.tab = Tab.TONIGHT }
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {

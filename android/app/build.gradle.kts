@@ -26,8 +26,8 @@ android {
         applicationId = "com.oazy.astra"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
     }
     // The release key lives outside the repository: see android/README.md
     val keystore = providers.environmentVariable("ASTRA_KEYSTORE").orNull

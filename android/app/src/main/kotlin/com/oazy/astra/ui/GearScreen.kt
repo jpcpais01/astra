@@ -28,7 +28,7 @@ import com.oazy.astra.data.Store
 import kotlin.math.max
 import kotlin.math.min
 
-private enum class Part(val title: String) { OPTIC("Telescope or lens"), CAMERA("Camera"), MOUNT("Mount"), BARLOW("Barlow or reducer") }
+private enum class Part(val title: String) { CHOOSE("Choose your gear"), CUSTOM("Build your own"), SPECS("Specifications"), OPTIC("Telescope or lens"), CAMERA("Camera"), MOUNT("Mount"), BARLOW("Barlow or reducer") }
 
 @Composable
 fun GearScreen(m: AstraModel) {
@@ -41,31 +41,29 @@ fun GearScreen(m: AstraModel) {
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { numbers(g).forEach { (a, b) -> Column(Modifier.weight(1f)) { T(b, Type.name, lines = 1); T(a, Type.label, palette.ink3, lines = 1) } } }
         }
-        g.smart?.let { s ->
-            if (g.mount == Mount.EQ || g.mount == Mount.GOTO) Segments(listOf(Mount.EQ to "EQ mode, ${fmt(s.maxSubEq)} s", Mount.GOTO to "Alt-az, ${fmt(s.maxSub)} s"), g.mount, Modifier.padding(top = 12.dp)) { m.choose(g.copy(mount = it)) }
-            Heading("Built-in filters", Modifier.padding(top = 14.dp))
-            s.filters.forEachIndexed { i, f -> if (i > 0) Rule(); Fact(f.name, f.note) }
-            Heading("Specifications", Modifier.padding(top = 14.dp))
-            s.facts.forEachIndexed { i, (a, b) -> if (i > 0) Rule(); Fact(a, b) }
-        }
-        Heading("Choose your gear", Modifier.padding(top = 18.dp))
-        Panel(Modifier.fillMaxWidth(), padding = 0.dp) {
-            GEAR_PRESETS.forEachIndexed { i, p -> if (i > 0) Rule(Modifier.padding(start = 18.dp)); Choice(p.name, p.note, p.id == g.presetId) { m.choose(p.gear) } }
-        }
-        Heading("Customise", Modifier.padding(top = 18.dp))
-        Panel(Modifier.fillMaxWidth(), padding = 0.dp) {
-            Pick("Telescope or lens", g.optic.name) { part = Part.OPTIC }
-            Rule(Modifier.padding(start = 18.dp)); Pick("Camera", g.camera?.takeIf { g.imaging }?.name ?: "None, observing by eye") { part = Part.CAMERA }
-            Rule(Modifier.padding(start = 18.dp)); Pick("Mount", g.mount.label) { part = Part.MOUNT }
-            if (g.optic.kind == OpticKind.TELESCOPE) { Rule(Modifier.padding(start = 18.dp)); Pick("Barlow or reducer", barlow(g.barlow)) { part = Part.BARLOW } }
+        if (g.smart != null && (g.mount == Mount.EQ || g.mount == Mount.GOTO)) Segments(listOf(Mount.EQ to "EQ mode", Mount.GOTO to "Alt-az mode"), g.mount, Modifier.padding(top = 12.dp)) { m.choose(g.copy(mount = it)) }
+        Panel(Modifier.fillMaxWidth().padding(top = 12.dp), padding = 0.dp) {
+            Pick("Change gear", g.name) { part = Part.CHOOSE }
+            Rule(Modifier.padding(start = 18.dp)); Pick("Build your own", "Telescope, camera and mount") { part = Part.CUSTOM }
+            if (g.smart != null) { Rule(Modifier.padding(start = 18.dp)); Pick("Specifications", "Filters, sensor and tracking") { part = Part.SPECS } }
         }
     }
     part?.let { p ->
-        fun set(n: Gear) { m.choose(n.copy(presetId = null)); part = null }
-        Sheet(p.title, { part = null }) {
+        fun set(n: Gear) { m.choose(n.copy(presetId = null)); part = Part.CUSTOM }
+        val piece = p in setOf(Part.OPTIC, Part.CAMERA, Part.MOUNT, Part.BARLOW)
+        Sheet(p.title, { part = if (piece) Part.CUSTOM else null }) {
+            if (p == Part.CUSTOM) {
+                Pick("Telescope or lens", g.optic.name) { part = Part.OPTIC }
+                Rule(Modifier.padding(start = 18.dp)); Pick("Camera", g.camera?.takeIf { g.imaging }?.name ?: "None, observing by eye") { part = Part.CAMERA }
+                Rule(Modifier.padding(start = 18.dp)); Pick("Mount", g.mount.label) { part = Part.MOUNT }
+                if (g.optic.kind == OpticKind.TELESCOPE) { Rule(Modifier.padding(start = 18.dp)); Pick("Barlow or reducer", barlow(g.barlow)) { part = Part.BARLOW } }
+            }
             if (p == Part.OPTIC) Custom(g) { set(g.copy(optic = it)) }
             LazyColumn(Modifier.heightIn(max = 520.dp)) {
                 when (p) {
+                    Part.CHOOSE -> items(GEAR_PRESETS) { Choice(it.name, it.note, it.id == g.presetId) { m.choose(it.gear); part = null } }
+                    Part.SPECS -> g.smart?.let { x -> items(x.filters.map { it.name + " filter" to it.note } + x.facts) { (a, b) -> Fact(a, b, Modifier.padding(horizontal = 20.dp)) } }
+                    Part.CUSTOM -> {}
                     Part.OPTIC -> items(OPTICS) { Choice(it.name, it.design.ifEmpty { null }, it.id == g.optic.id) { set(g.copy(optic = it, camera = g.camera.takeIf { _ -> it.kind != OpticKind.BINOCULAR }, imaging = g.imaging && it.kind != OpticKind.BINOCULAR, barlow = 1.0)) } }
                     Part.CAMERA -> { item { Choice("None", "Observing by eye", !g.isImaging) { set(g.copy(camera = null, imaging = false)) } }; items(CAMERAS) { Choice(it.name, "${it.w} × ${it.h}, ${fmt(it.px, 2)} µm pixels", g.isImaging && it.id == g.camera?.id) { set(g.copy(camera = it, imaging = true)) } } }
                     Part.MOUNT -> items(Mount.entries) { Choice(it.label, null, it == g.mount) { set(g.copy(mount = it)) } }
@@ -98,9 +96,9 @@ private fun Custom(g: Gear, onSet: (Optic) -> Unit) {
 }
 
 private fun numbers(g: Gear): List<Pair<String, String>> = buildList {
-    if (g.optic.kind == OpticKind.EYE && !g.isImaging) { add("Magnification" to "1×"); add("Pupil" to "7 mm"); add("Sees detail of" to "1′"); return@buildList }
+    if (g.optic.kind == OpticKind.EYE && !g.isImaging) { add("Magnification" to "1×"); add("Pupil" to "7 mm"); add("Sees detail of" to "1'"); return@buildList }
     add("Aperture" to "${fmt(g.optic.aperture)} mm")
-    if (g.isImaging) { add("Focal ratio" to "f/${fmt(g.fRatio, 1)}"); add("Per pixel" to "${fmt(g.field!!.scale, 2)}″") }
+    if (g.isImaging) { add("Focal ratio" to "f/${fmt(g.fRatio, 1)}"); add("Per pixel" to "${fmt(g.field!!.scale, 2)}\"") }
     else {
         val m = g.magnifications; add("Magnification" to if (m.size > 1) "${fmt(m.first().mag)}–${fmt(m.last().mag)}×" else "${fmt(m[0].mag)}×"); add("Widest field" to "${fmt(m[0].tfov, 1)}°")
     }

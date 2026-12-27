@@ -89,6 +89,9 @@ class SkyRenderer(private val assets: AssetManager, private val catalog: Catalog
     private var empty = 0
     private var dome = 0
     private var domeOf: LightPollution.Domes? = null
+    /** how far the clouds have moved */
+    private var drift = 0.0
+    private var last = 0.0
     private var width = 1
     private var height = 1
 
@@ -216,16 +219,17 @@ class SkyRenderer(private val assets: AssetManager, private val catalog: Catalog
         photoTextures.keys.filter { it !in f.photos }.forEach { glDeleteTextures(1, intArrayOf(photoTextures.remove(it)!!), 0) }
         val k = snap.ctx.k; // zooming in is looking through the gear, so passing cloud no longer hides the target
         val cloud = if (on.clouds) snap.ctx.cloud * clamp((cam.fov - 12) / 25, 0.0, 1.0) else 0.0
-        val wind = max(2.0, snap.hour?.wind ?: 8.0) * 0.00035
+        // adds up as time passes, so moving to an hour with another wind doesn't make the clouds leap
+        drift += max(2.0, snap.hour?.wind ?: 8.0) * 0.00035 * clamp(time - last, 0.0, 1.0); last = time
 
         fun air(p: Program) {
-            p.set("uK", k); p.set("uCloud", cloud); p.set("uCloudTime", time); p.set("uWind", wind * 0.8, wind * 0.35)
+            p.set("uK", k); p.set("uCloud", cloud); p.set("uCloudTime", 1.0); p.set("uWind", drift * 0.8, drift * 0.35)
             p.set("uGround", on.ground); p.set("uClouds", on.clouds); p.set("uRed", f.red)
         }
         fun light(p: Program) {
             val nat = magToNL(NATURAL_SKY); val tw = twilightMag(snap.sun.alt)?.let(::magToNL) ?: 0.0
             p.set("uSunDir", s.world * snap.sun.vec); p.set("uMoonDir", s.world * snap.moon.vec)
-            p.set("uMoonPhase", snap.moon.phaseAngle); p.set("uMoonUp", snap.moon.alt > -0.5 && !perfect); p.set("uSunAlt", snap.sun.alt)
+            p.set("uMoonPhase", snap.moon.phaseAngle); p.set("uMoonThrough", if (perfect) 0.0 else moonThrough(snap.moon.alt, k)); p.set("uSunAlt", snap.sun.alt)
             p.set("uNatNL", nat); p.set("uArtNL", max(0.0, magToNL(snap.sqm) - nat)); p.set("uTwNL", tw)
             // partial dark adaptation at night; by day the eye adapts fully, so the blue never burns out
             p.set("uAdapt", max(12500 * (max(magToNL(snap.ctx.zenith), 40.0) / 60).pow(0.8), tw * 1.35))

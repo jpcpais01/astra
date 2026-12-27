@@ -55,7 +55,11 @@ class AstraModel(app: Application) : AndroidViewModel(app) {
     var selected by mutableStateOf<String?>(null)
     val sky = SkyControl()
 
-    // ---- time: live, or a chosen moment of the planned night
+    // ---- time. [now] is the real time, and what every screen shows. Only the slider under the live sky moves [time] away
+    // from it, and only for that sky: leaving it lets the time go back.
+    var now by mutableLongStateOf(System.currentTimeMillis()); private set
+    /** the moment to judge "at the moment" by: now, or the middle of another night when one is being planned */
+    val moment get() = if (date == today) now else session?.night?.takeIf { it.date == date }?.middle ?: now
     var live by mutableStateOf(true); private set
     var time by mutableLongStateOf(System.currentTimeMillis()); private set
     /** the evening being planned */
@@ -93,11 +97,11 @@ class AstraModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { snapshotFlow { site?.let { s -> lightPollution?.let { s to it } } }.collectLatest { p -> if (p != null) domes = withContext(Dispatchers.Default) { p.second.domes(p.first) } } }
         viewModelScope.launch { snapshotFlow { inputs() }.collectLatest { if (it != null) compute(it) } }
         viewModelScope.launch { snapshotFlow { Triple(site, weather, today) }.collectLatest { (s, w, d) -> if (s != null) computeWeek(s, w, d) } }
-        // re-judge "now" when the clock moves on, or once a drag through the night settles
+        // re-judge "now" when the clock moves on
         viewModelScope.launch {
-            snapshotFlow { time / 60000 to session }.collectLatest { (_, s) ->
+            snapshotFlow { moment / 60000 to session }.collectLatest { (_, s) ->
                 delay(200)
-                if (s != null && ranked.isNotEmpty()) { val t = time; val r = ranked; val n = withContext(Dispatchers.Default) { s.refresh(r, s.snapshot(t)) }; if (session === s) ranked = n }
+                if (s != null && ranked.isNotEmpty()) { val t = moment; val r = ranked; val n = withContext(Dispatchers.Default) { s.refresh(r, s.snapshot(t)) }; if (session === s) ranked = n }
             }
         }
     }
@@ -112,7 +116,7 @@ class AstraModel(app: Application) : AndroidViewModel(app) {
         // the curves and times can show straight away; the ranking follows
         if (session?.night !== n || session?.site != i.site) { ranked = emptyList(); highlights = emptyList() }
         session = s; outlook = Session.outlook(n, i.weather)
-        val t = time
+        val t = moment
         val (r, h) = withContext(Dispatchers.Default) {
             // spread over the cores, in pieces small enough to drop at once when the choices change
             val now = s.snapshot(t)
@@ -148,7 +152,9 @@ class AstraModel(app: Application) : AndroidViewModel(app) {
 
     /** Called when the app comes to the front */
     fun resume() {
-        if (live) { time = System.currentTimeMillis(); retime() }
+        val away = System.currentTimeMillis() - now; now += away
+        // after a while in a pocket, the app opens on the present
+        if (live || away > 30 * 60000L) goLive()
         val w = weather
         if (site != null && (w == null && weatherState != WeatherState.LOADING || w != null && System.currentTimeMillis() - w.fetched > 90 * 60000L)) refreshWeather()
     }
@@ -162,17 +168,16 @@ class AstraModel(app: Application) : AndroidViewModel(app) {
         return if (past && sunUp) d.plusDays(1) else d
     }
     private fun retime() { val s = site ?: return; val was = date == today; today = planningDate(s); if (was || live) date = today }
-    fun tick() { if (live) { time = System.currentTimeMillis(); if (time / 60000 % 5 == 0L) retime() } }
+    fun tick() { now = System.currentTimeMillis(); if (live) { time = now; if (now / 60000 % 5 == 0L) retime() } }
     fun choose(t: Long) { live = false; time = t }
-    fun goLive() { live = true; time = System.currentTimeMillis(); retime() }
+    fun goLive() { live = true; now = System.currentTimeMillis(); time = now; site?.let { today = planningDate(it) }; date = today }
+    /** the sky is no longer in front: its slider goes back to where it started */
+    fun leaveSky() { if (date == today) goLive() else choose(evening(date)) }
+    private fun evening(d: LocalDate) = d.atTime(22, 0).atZone(site!!.zone).toInstant().toEpochMilli()
     fun plan(d: LocalDate) {
         if (d == date) return
-        val s = site ?: return
-        if (d == today) { goLive(); return }
-        // keep the same clock time when a moment was chosen; otherwise start at 22:00
-        val at = java.time.Instant.ofEpochMilli(time).atZone(s.zone)
-        val shifted = if (live) d.atTime(22, 0).atZone(s.zone) else at.plusDays(java.time.temporal.ChronoUnit.DAYS.between(date, d))
-        live = false; time = shifted.toInstant().toEpochMilli(); date = d
+        if (site == null) return
+        if (d == today) goLive() else { choose(evening(d)); date = d }
     }
 
     // ---- choices
@@ -212,15 +217,15 @@ class AstraModel(app: Application) : AndroidViewModel(app) {
     fun ranked(key: String): Ranked? {
         ranked.firstOrNull { it.key == key }?.let { return it }
         val s = session ?: return null
-        val now = s.snapshot(time)
+        val now = s.snapshot(moment)
         return s.find(key, now)?.let { s.rank(it, now) }
     }
     fun showInSky(key: String) {
         val s = session ?: return
         val t = s.find(key, s.snapshot(time)) ?: return
-        // if it's below the horizon now, go to when it's best
-        val r = ranked(key)
-        if (r != null && (r.now.alt < 5 || !s.open.sees(r.now.alt, r.now.az))) r.best?.let { choose(it.t) }
+        // the sky opens on the time it already shows; when the target can't be seen then, on when it's best
+        val at = s.snapshot(time); val h = at.frame.altAz(t.vec)
+        if (at.sun.alt > -8 || h.alt < 5 || !s.open.sees(h.alt, h.az)) ranked(key)?.best?.let { choose(it.t) }
         selected = key; opened = null; shapingView = false; tab = Tab.SKY
         val v = s.find(key, s.snapshot(time))?.vec ?: t.vec
         sky.follow = false

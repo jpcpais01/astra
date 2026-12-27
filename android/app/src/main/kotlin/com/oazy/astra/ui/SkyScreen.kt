@@ -243,17 +243,17 @@ private fun TimeBar(m: AstraModel, s: Session) {
     Row(Modifier.fillMaxWidth().clip(Pill).background(p.glass).border(1.dp, p.line, Pill).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.width(78.dp).heightIn(min = 44.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             T(clock.time(m.time), Type.strong, lines = 1)
-            T(if (m.live) "Live" else if (m.date == m.today) "Tonight" else dayName(m.date).substringAfter(' '), Type.label, p.ink3, lines = 1)
+            T(if (m.live) "Now" else if (m.date == m.today) "Tonight" else dayName(m.date), Type.label, p.ink3, lines = 1)
         }
         Canvas(Modifier.weight(1f).height(44.dp).timeDrag(span, { m.choose(it) }).semantics { contentDescription = "Time of night, ${clock.time(m.time)}" }) {
             val h = 8.dp.toPx(); val y = size.height / 2
             drawRoundRect(nightBrush(n, p, size.width), Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h)); drawRoundRect(p.line, Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h))
             fun x(t: Long) = ((t - span.first).toFloat() / (span.last - span.first)).coerceIn(0f, 1f) * size.width
             drawRoundRect(p.ink.copy(alpha = 0.16f), Offset(x(n.window.first), y - h / 2), Size(x(n.window.last) - x(n.window.first), h), CornerRadius(h))
-            drawCircle(if (m.live) p.sun else p.ink, 9.dp.toPx(), Offset(x(m.time).coerceIn(9.dp.toPx(), size.width - 9.dp.toPx()), y))
+            drawCircle(p.ink, 9.dp.toPx(), Offset(x(m.time).coerceIn(9.dp.toPx(), size.width - 9.dp.toPx()), y))
         }
         Spacer(Modifier.width(8.dp))
-        if (!m.live) Box(Modifier.height(44.dp).clip(Pill).background(p.raised).clickable(role = Role.Button) { m.goLive() }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) { T("Now", Type.small) } else Spacer(Modifier.width(8.dp))
+        if (!m.live && m.date == m.today) Box(Modifier.height(44.dp).clip(Pill).background(p.raised).clickable(role = Role.Button) { m.goLive() }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { T("Back to now", Type.small, lines = 1) } else Spacer(Modifier.width(8.dp))
     }
 }
 
@@ -274,7 +274,7 @@ private fun SelectedCard(m: AstraModel, s: Session, key: String) {
                     T(place(r.now.alt, r.now.az).replaceFirstChar { it.uppercase() } + (if (r.now.alt > 0 && !m.open.sees(r.now.alt, r.now.az)) ", outside your view" else r.now.cloud?.takeIf { it > 0.4 && r.now.alt > 0 }?.let { ", ${fmt(it * 100)}% cloud" } ?: ""), Type.small, p.ink2, lines = 1)
                     r.best?.let { T("Best at ${clock.time(it.t)}, ${fmt(it.alt)}° up", Type.small, p.ink2, lines = 1) }
                 }
-                GradeMark(r.now.verdict); Spacer(Modifier.width(10.dp)); Glyph(Icons.Next, null, size = 18.dp, tint = p.ink3)
+                r.best?.let { EffortMark(it.verdict) }; Spacer(Modifier.width(10.dp)); Glyph(Icons.Next, null, size = 18.dp, tint = p.ink3)
             }
         }
     }
@@ -305,13 +305,9 @@ private fun LayerSheet(m: AstraModel, onClose: () -> Unit) = Sheet("What to show
         Rule(Modifier.padding(vertical = 6.dp))
         Switch("Constellations", l.constellations) { m.choose(l.copy(constellations = it)) }
         Switch("Names", l.labels) { m.choose(l.copy(labels = it)) }
-        Switch("Deep-sky objects", l.deepSky) { m.choose(l.copy(deepSky = it)) }
-        Switch("Planets", l.planets) { m.choose(l.copy(planets = it)) }
-        Switch("Milky Way", l.milkyWay) { m.choose(l.copy(milkyWay = it)) }
-        Switch("Clouds", l.clouds, "As forecast for the chosen time") { m.choose(l.copy(clouds = it)) }
-        Switch("Ground", l.ground) { m.choose(l.copy(ground = it)) }
-        Switch("My gear's frame", l.frame, "Around photos and the selected object, at true size") { m.choose(l.copy(frame = it)) }
-        Switch("Height and compass grid", l.grid) { m.choose(l.copy(grid = it)) }
+        Switch("Clouds", l.clouds) { m.choose(l.copy(clouds = it)) }
+        Switch("My gear's frame", l.frame, "What fits in one picture") { m.choose(l.copy(frame = it)) }
+        Switch("Grid", l.grid) { m.choose(l.copy(grid = it)) }
     }
 }
 
@@ -330,7 +326,7 @@ private fun SkySearch(m: AstraModel, s: Session, onClose: () -> Unit) {
             RoundButton(Icons.Back, "Back", onClick = onClose); Field(query, "Find in the sky", icon = Icons.Search) { query = it }
         }
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
-            items(found.size) { i -> val (t, h) = found[i]; Choice(t.name, "${typeName(t)} · " + if (h.alt > 0) "${fmt(h.alt)}° up now" + (if (m.open.sees(h.alt, h.az)) "" else ", outside your view") else "below the horizon now", false) { onClose(); m.showInSky(t.key) } }
+            items(found.size) { i -> val (t, h) = found[i]; Choice(t.name, "${typeName(t)} · " + if (h.alt > 0) "${fmt(h.alt)}° up" + (if (m.open.sees(h.alt, h.az)) "" else ", outside your view") else "below the horizon", false) { onClose(); m.showInSky(t.key) } }
         }
     }
 }
