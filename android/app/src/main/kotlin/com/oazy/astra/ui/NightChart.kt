@@ -22,9 +22,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -65,12 +63,11 @@ fun Modifier.timeDrag(span: LongRange, onTime: (Long) -> Unit, onEnd: () -> Unit
 
 /** Clouds, the Moon and, on a target's page, its height through one night */
 @Composable
-fun NightChart(night: Night, weather: Weather?, now: Long, modifier: Modifier = Modifier, height: Dp = 150.dp, altitudes: DoubleArray? = null, /** whether each sample is in the open part of the sky */ visible: ((Int) -> Boolean)? = null, best: Long? = null, probe: Long? = null, label: String, onProbe: (Long?) -> Unit) {
-    val p = palette; val clock = LocalClock.current; val measure = rememberTextMeasurer(); val haptic = LocalHapticFeedback.current
+fun NightChart(night: Night, weather: Weather?, now: Long?, modifier: Modifier = Modifier, height: Dp = 150.dp, altitudes: DoubleArray? = null, /** whether each sample is in the open part of the sky */ visible: ((Int) -> Boolean)? = null, best: Long? = null, label: String) {
+    val p = palette; val clock = LocalClock.current; val measure = rememberTextMeasurer()
     val span = remember(night) { night.span() }
     val hours = remember(night, weather, clock) { generateSequence(clock.at(span.first).truncatedTo(java.time.temporal.ChronoUnit.HOURS).toInstant().toEpochMilli()) { it + HOUR }.takeWhile { it < span.last }.map { it to weather?.at(it + HOUR / 2)?.cloud }.toList() }
-    var tick by remember { mutableLongStateOf(0L) }
-    Canvas(modifier.fillMaxWidth().height(height).semantics { contentDescription = label }.timeDrag(span, { t -> if (t / HOUR != tick) { tick = t / HOUR; haptic.performHapticFeedback(HapticFeedbackType.SegmentTick) }; onProbe(t) })) {
+    Canvas(modifier.fillMaxWidth().height(height).semantics { contentDescription = label }) {
         val foot = 20.dp.toPx(); val h = size.height - foot; val w = size.width
         fun x(t: Long) = (t - span.first).toFloat() / (span.last - span.first) * w
         fun y(alt: Double) = (h - 6.dp.toPx()) * (1 - clamp(alt, 0.0, 90.0).toFloat() / 90) + 6.dp.toPx()
@@ -90,7 +87,7 @@ fun NightChart(night: Night, weather: Weather?, now: Long, modifier: Modifier = 
         }
         if (best != null && altitudes != null && best in span) {
             val i = ((best - night.start) / 600000f); val a = altitudes[i.toInt().coerceIn(0, altitudes.lastIndex)]
-            drawCircle(p.card, 7.dp.toPx(), Offset(x(best), y(a))); drawCircle(p.grade(5), 4.5.dp.toPx(), Offset(x(best), y(a)))
+            drawCircle(p.card, 7.dp.toPx(), Offset(x(best), y(a))); drawCircle(p.good, 4.5.dp.toPx(), Offset(x(best), y(a)))
         }
         // hour labels, as many as fit
         val step = when { span.last - span.first > 13 * HOUR -> 3; else -> 2 }
@@ -101,8 +98,7 @@ fun NightChart(night: Night, weather: Weather?, now: Long, modifier: Modifier = 
             if (lx < 0 || lx + l.size.width > w || lx < last + 8.dp.toPx()) continue
             drawText(l, topLeft = Offset(lx, h + 4.dp.toPx())); last = lx + l.size.width
         }
-        if (now in span) { val nx = x(now); drawLine(p.sun, Offset(nx, 0f), Offset(nx, h), 1.5.dp.toPx()); drawCircle(p.sun, 3.dp.toPx(), Offset(nx, h)) }
-        if (probe != null && probe in span) drawLine(p.ink, Offset(x(probe), 0f), Offset(x(probe), h), 1.dp.toPx())
+        if (now != null && now in span) { val nx = x(now); drawLine(p.sun, Offset(nx, 0f), Offset(nx, h), 1.5.dp.toPx()); drawCircle(p.sun, 3.dp.toPx(), Offset(nx, h)) }
     }
 }
 private fun DrawScope.curve(n: Night, span: LongRange, x: (Long) -> Float, y: (Double) -> Float, c: Color, width: Float, dashed: Boolean, shown: ((Int) -> Boolean)? = null, alt: (Int) -> Double) {

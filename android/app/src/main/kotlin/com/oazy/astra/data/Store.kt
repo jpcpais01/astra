@@ -39,14 +39,14 @@ class Store(context: Context) {
         get() = runCatching { json("gear")?.let(::readGear) }.getOrNull() ?: GEAR_PRESETS[0].gear
         set(g) = put(
             "gear", "preset" to g.presetId, "optic" to g.optic.id, "aperture" to g.optic.aperture, "focal" to g.optic.focal, "camera" to g.camera?.id,
-            "mount" to g.mount.name, "barlow" to g.barlow, "minutes" to g.minutes, "imaging" to g.imaging,
+            "mount" to g.mount.name, "barlow" to g.barlow, "imaging" to g.imaging,
         )
     private fun readGear(j: JSONObject): Gear {
         val preset = GEAR_PRESETS.find { it.id == j.optString("preset") }
         val optic = if (j.getString("optic") == CUSTOM) customOptic(j.getDouble("aperture"), j.getDouble("focal")) else OPTICS.first { it.id == j.getString("optic") }
         return (preset?.gear ?: Gear(optic)).copy(
             optic = optic, camera = CAMERAS.find { it.id == j.optString("camera") }, mount = Mount.valueOf(j.getString("mount")),
-            barlow = j.getDouble("barlow"), minutes = j.getInt("minutes"), imaging = j.getBoolean("imaging"), presetId = preset?.id,
+            barlow = j.getDouble("barlow"), imaging = j.getBoolean("imaging"), presetId = preset?.id,
         )
     }
 
@@ -54,14 +54,14 @@ class Store(context: Context) {
         get() = json("layers")?.let { j ->
             val d = Layers()
             Layers(
-                j.optBoolean("constellations", d.constellations), j.optBoolean("labels", d.labels), j.optBoolean("deepSky", d.deepSky), j.optBoolean("planets", d.planets),
-                j.optBoolean("milkyWay", d.milkyWay), j.optBoolean("clouds", d.clouds), j.optBoolean("ground", d.ground), j.optBoolean("grid", d.grid), j.optBoolean("frame", d.frame),
+                j.optBoolean("constellations", d.constellations), j.optBoolean("labels", d.labels), true, true,
+                true, j.optBoolean("clouds", d.clouds), true, j.optBoolean("grid", d.grid), j.optBoolean("frame", d.frame),
                 SkyLight.entries.find { it.name == j.optString("light") } ?: d.light,
             )
         } ?: Layers()
         set(l) = put(
-            "layers", "constellations" to l.constellations, "labels" to l.labels, "deepSky" to l.deepSky, "planets" to l.planets,
-            "milkyWay" to l.milkyWay, "clouds" to l.clouds, "ground" to l.ground, "grid" to l.grid, "frame" to l.frame, "light" to l.light.name,
+            "layers", "constellations" to l.constellations, "labels" to l.labels,
+            "clouds" to l.clouds, "grid" to l.grid, "frame" to l.frame, "light" to l.light.name,
         )
 
     /** What can be seen from each place, newest first */

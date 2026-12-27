@@ -31,8 +31,7 @@ private val CREDITS = listOf(
 @Composable
 fun AboutSheet(m: AstraModel, onClose: () -> Unit) = Sheet("Astra", onClose) {
     Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-        Switch("Night vision", m.red, "Turns everything red so your eyes stay adapted to the dark") { m.nightVision(it) }
-        T("Targets are judged for your place, your gear, the Moon and light pollution. Clouds are shown separately. Your place stays on this phone, apart from the coordinates sent to fetch the forecast.", Type.small, palette.ink2, Modifier.padding(vertical = 10.dp))
+        T("The time beside a target is roughly how long to shoot it for a good picture. It depends on how bright and large the target is, how high it gets, your gear, your light pollution and the Moon. Clouds aren't counted in it.\n\nYour place stays on this phone, apart from the coordinates sent to fetch the forecast.", Type.small, palette.ink2, Modifier.padding(vertical = 10.dp))
         CREDITS.forEachIndexed { i, (a, b) -> if (i > 0) Rule(); Fact(a, b) }
     }
 }

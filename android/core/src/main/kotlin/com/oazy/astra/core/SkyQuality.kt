@@ -58,14 +58,24 @@ fun twilightMag(sunAlt: Double): Double? {
     return 3.0
 }
 
-fun moonlightNL(phaseAngle: Double, rho: Double, zTarget: Double, zMoon: Double, k: Double): Double {
-    if (zMoon > 90) return 0.0
+/**
+ * How much of the Moon's light gets through the air, 0..1. Krisciunas & Schaefer's path stops at 5 airmasses, which would
+ * switch a rising Moon on at once; the true path is near 40 at the horizon, so its light grows from nothing.
+ */
+fun moonThrough(alt: Double, k: Double): Double {
+    val up = clamp((alt + 0.8) / 1.6, 0.0, 1.0) // the disc clearing the horizon
+    return if (up <= 0) 0.0 else up * up * (3 - 2 * up) * 10.0.pow(-0.4 * k * airmass(max(alt, 0.0)))
+}
+
+fun moonlightNL(phaseAngle: Double, rho: Double, zTarget: Double, moonAlt: Double, k: Double): Double {
+    val through = moonThrough(moonAlt, k)
+    if (through <= 0) return 0.0
     val a = abs(phaseAngle)
     val i = 10.0.pow(-0.4 * (3.84 + 0.026 * a + 4e-9 * a * a * a * a))
     val r = max(rho, 0.5)
     val f = 10.0.pow(5.36) * (1.06 + cos(r * D2R).pow(2)) + 10.0.pow(6.15 - r / 40)
     fun x(z: Double) = 1 / sqrt(1 - 0.96 * sin(min(z, 89.9) * D2R).pow(2))
-    return f * i * 10.0.pow(-0.4 * k * x(zMoon)) * (1 - 10.0.pow(-0.4 * k * x(zTarget)))
+    return f * i * through * (1 - 10.0.pow(-0.4 * k * x(zTarget)))
 }
 
 class SkyContext(
@@ -81,7 +91,7 @@ class SkyContext(
         if (moonAlt > -1) {
             val ma = moonAlt * D2R; val ta = alt * D2R
             val rho = acos(clamp(sin(ma) * sin(ta) + cos(ma) * cos(ta) * cos((moonAz - az) * D2R), -1.0, 1.0)) * R2D
-            nl += moonlightNL(moonPhaseAngle, rho, 90 - max(alt, 0.0), 90 - moonAlt, k)
+            nl += moonlightNL(moonPhaseAngle, rho, 90 - max(alt, 0.0), moonAlt, k)
         }
         return nlToMag(nl)
     }

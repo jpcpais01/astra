@@ -92,7 +92,7 @@ fun fmt(x: Double, digits: Int = 0): String = String.format(java.util.Locale.US,
 
 fun fmtDec(deg: Double): String {
     val total = (abs(deg) * 3600).roundToInt()
-    return "%s%d° %02d′ %02d″".format(if (deg < 0) "−" else "+", total / 3600, total / 60 % 60, total % 60)
+    return "%s%d° %02d' %02d\"".format(if (deg < 0) "−" else "+", total / 3600, total / 60 % 60, total % 60)
 }
 fun fmtRa(deg: Double): String {
     val tenths = (wrap360(deg) / 15 * 36000).roundToInt() % (24 * 36000)
@@ -103,9 +103,9 @@ fun fmtSize(arcmin: Double?): String = when {
     arcmin == null || arcmin <= 0 -> "—"
     arcmin >= 600 -> "${fmt(arcmin / 60)}°"
     arcmin >= 60 -> "${fmt(arcmin / 60, 1)}°"
-    arcmin >= 10 -> "${fmt(arcmin)}′"
-    arcmin >= 1 -> "${fmt(arcmin, 1)}′"
-    else -> "${fmt(arcmin * 60)}″"
+    arcmin >= 10 -> "${fmt(arcmin)}'"
+    arcmin >= 1 -> "${fmt(arcmin, 1)}'"
+    else -> "${fmt(arcmin * 60)}\""
 }
 fun fmtHours(h: Double): String {
     val min = (h * 60).roundToInt()

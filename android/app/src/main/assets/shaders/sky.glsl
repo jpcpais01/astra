@@ -1,4 +1,4 @@
-uniform vec3 uSunDir; uniform vec3 uMoonDir; uniform float uMoonPhase; uniform float uMoonUp;
+uniform vec3 uSunDir; uniform vec3 uMoonDir; uniform float uMoonPhase; uniform float uMoonThrough;
 uniform float uK; uniform float uNatNL; uniform float uArtNL; uniform float uTwNL; uniform float uSunAlt; uniform float uAdapt;
 uniform sampler2D uDome; uniform float uDomeNL;
 const vec3 colNat = vec3(0.58, 0.66, 0.92);
@@ -6,14 +6,14 @@ const vec3 colNat = vec3(0.58, 0.66, 0.92);
 const vec3 colArt = vec3(1.0, 0.72, 0.46);
 vec3 artColor(float alt){ return mix(colArt, vec3(0.70, 0.73, 0.80), smoothstep(0., 0.75, alt)); }
 float moonNL(vec3 d){
-  if (uMoonUp < 0.5) return 0.;
+  if (uMoonThrough <= 0.) return 0.;
   float a = abs(uMoonPhase);
   float I = pow(10., -0.4*(3.84 + 0.026*a + 4e-9*a*a*a*a));
   float rho = max(acos(clamp(dot(d, uMoonDir), -1., 1.))/D2R, 0.3);
   float f = pow(10., 5.36)*(1.06 + pow(cos(rho*D2R), 2.)) + pow(10., 6.15 - rho/40.);
-  float zm = acos(clamp(uMoonDir.y, -1., 1.)); float zt = acos(clamp(max(d.y, 0.0), -1., 1.));
-  float Xm = 1./sqrt(1. - 0.96*pow(sin(min(zm, 1.5707)), 2.)); float Xt = 1./sqrt(1. - 0.96*pow(sin(min(zt, 1.5707)), 2.));
-  return f * I * pow(10., -0.4*uK*Xm) * (1. - pow(10., -0.4*uK*Xt));
+  float zt = acos(clamp(max(d.y, 0.0), -1., 1.));
+  float Xt = 1./sqrt(1. - 0.96*pow(sin(min(zt, 1.5707)), 2.));
+  return f * I * uMoonThrough * (1. - pow(10., -0.4*uK*Xt));
 }
 // light domes of towns and cities around the site: azimuth × altitude table built from the light-pollution map
 float domeNL(float az, float alt){
@@ -41,15 +41,16 @@ vec3 skyNL(vec3 d){
     vec3 warm = vec3(1.0, 0.52, 0.26), blue = vec3(0.30, 0.52, 1.0);
     float warmth = exp(-dAz*1.1) * (1. - smoothstep(0.0, 0.35, max(d.y, 0.))) * smoothstep(-0.2, -0.02, uSunDir.y + 0.1);
     vec3 tc = mix(blue, warm, clamp(warmth*1.2, 0., 1.));
-    if (uSunAlt > 0.) {
+    float day = smoothstep(-2., 2., uSunAlt); // eased in, so sunrise has no jump
+    if (day > 0.) {
       // daylight: deep blue overhead, paler towards the horizon, a bright aureole around the Sun
       float hz = 1. - smoothstep(0., 0.45, max(d.y, 0.));
-      tc = mix(vec3(0.26, 0.48, 1.0), vec3(0.78, 0.86, 1.0), hz*0.85);
-      glow = 1. + 1.2*hz + 1.3*exp(-acos(clamp(cosSun,-1.,1.))*3.2);
-      horizon = 1.;
+      tc = mix(tc, mix(vec3(0.26, 0.48, 1.0), vec3(0.78, 0.86, 1.0), hz*0.85), day);
+      glow = mix(glow, 1. + 1.2*hz + 1.3*exp(-acos(clamp(cosSun,-1.,1.))*3.2), day);
+      horizon = mix(horizon, 1., day);
     }
     L += tc * uTwNL * glow * horizon;
-    if (uSunAlt > -1.) L += vec3(1., .9, .75) * uTwNL * 6. * exp(-acos(clamp(cosSun,-1.,1.))*6.);
+    L += smoothstep(-3., 1., uSunAlt) * vec3(1., .9, .75) * uTwNL * 6. * exp(-acos(clamp(cosSun,-1.,1.))*6.);
   }
   L += vec3(0.62, 0.74, 1.0) * moonNL(d);
   return L;

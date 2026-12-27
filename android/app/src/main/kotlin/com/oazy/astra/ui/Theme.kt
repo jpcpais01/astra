@@ -26,20 +26,18 @@ import com.oazy.astra.R
 class Palette(
     val ink: Color, val ink2: Color, val ink3: Color, val ink4: Color, val line: Color, val card: Color, val raised: Color, val glass: Color,
     /** solid button and its label */ val solid: Color, val onSolid: Color, val sun: Color, val moon: Color, val twilight: Color, val cloud: Color,
-    /** by grade, 0 to 5 */ val grades: List<Color>, val night: Boolean,
-) {
-    fun grade(g: Int) = grades[g.coerceIn(0, 5)]
-}
+    /** the best time, and targets that come easily */ val good: Color, /** names of deep-sky objects */ val deep: Color, val night: Boolean,
+)
 private val Dark = Palette(
     ink = Color(0xFFF5F5F7), ink2 = Color(0xFFB8B8BE), ink3 = Color(0xFF8E8E95), ink4 = Color(0xFF5C5C63), line = Color(0x1AFFFFFF), card = Color(0xFF0E0E10), raised = Color(0xFF1B1B1E),
     glass = Color(0xD90A0A0B), solid = Color(0xFFF5F5F7), onSolid = Color(0xFF0B0B0C), sun = Color(0xFFFFD79A), moon = Color(0xFFD6D6DE), twilight = Color(0xFF3B4A6B), cloud = Color(0xFF7C828E),
-    grades = listOf(Color(0xFF77777E), Color(0xFFFF9F9F), Color(0xFFFFD79A), Color(0xFFA9C4FF), Color(0xFF8EE6F0), Color(0xFF9FF0C6)), night = false,
+    good = Color(0xFF9FF0C6), deep = Color(0xFF8EE6F0), night = false,
 )
 /** Night vision: red light only, so the eyes stay dark-adapted */
 private val Red = Palette(
     ink = Color(0xFFE03A2E), ink2 = Color(0xFFB02A20), ink3 = Color(0xFF8C2018), ink4 = Color(0xFF5E150F), line = Color(0x33C0281C), card = Color(0xFF0C0201), raised = Color(0xFF210604),
     glass = Color(0xE6080100), solid = Color(0xFFB02A20), onSolid = Color(0xFF000000), sun = Color(0xFFC0301F), moon = Color(0xFF9C241A), twilight = Color(0xFF3A0C08), cloud = Color(0xFF5E150F),
-    grades = listOf(Color(0xFF6A1811), Color(0xFF8C2018), Color(0xFFA0271C), Color(0xFFB82D21), Color(0xFFD03528), Color(0xFFE8402F)), night = true,
+    good = Color(0xFFE8402F), deep = Color(0xFFD03528), night = true,
 )
 val LocalPalette = staticCompositionLocalOf { Dark }
 val palette @Composable get() = LocalPalette.current
