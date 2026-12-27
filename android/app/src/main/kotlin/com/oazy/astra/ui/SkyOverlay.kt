@@ -105,7 +105,7 @@ object SkyOverlay {
     private val names = ArrayList<Pair<Rect, String>>()
     private val shadow = Shadow(Color.Black, blurRadius = 6f)
 
-    fun DrawScope.draw(cat: Catalog, scene: SkyScene, cam: SkyCamera, layers: Layers, open: OpenSky, saved: Set<String>, p: Palette, measure: TextMeasurer, selected: Target?, gear: Gear, /** areas covered by controls */ taken: List<Rect>) {
+    fun DrawScope.draw(cat: Catalog, scene: SkyScene, cam: SkyCamera, layers: Layers, open: OpenSky, saved: Set<String>, p: Palette, measure: TextMeasurer, selected: Target?, gear: Gear, /** objects whose photograph is showing */ pictured: List<Target>, /** areas covered by controls */ taken: List<Rect>) {
         val dp = density; val used = ArrayList(taken); names.clear()
         fun label(text: String, x: Float, y: Float, style: TextStyle, center: Boolean = false, force: Boolean = false, key: String? = null): Boolean {
             val l = measure.measure(text, style, softWrap = false, maxLines = 1)
@@ -121,6 +121,12 @@ object SkyOverlay {
         for ((i, n) in listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW").withIndex()) {
             val q = cam.project(altAzToWorld(-1.6 - cam.fov * 0.012, i * 45.0)) ?: continue
             if (n.length == 1 || cam.fov < 95) label(n, q.x.toFloat(), q.y.toFloat(), (if (n.length == 1) Type.name else Type.small).copy(color = if (n.length == 1) p.ink else p.ink3, shadow = shadow), center = true)
+        }
+        // every photograph sits in the gear's frame; the chosen object's is the bright one
+        if (layers.frame) {
+            // neighbours that share a frame, like the Orion and Running Man nebulae, get one between them
+            val side = gear.field?.takeIf { gear.isImaging }?.let { min(it.w, it.h) } ?: gear.magnifications.first().tfov; val held = ArrayList<V3>(); selected?.let { held += it.vec }
+            for (t in pictured.sortedByDescending { it.a ?: 0.0 }) if (held.none { angSep(it, t.vec) < side / 2 } && outline(scene, cam, t, gear, p.ink.copy(alpha = 0.4f), 1 * dp) != null) held += t.vec
         }
         selected?.let { frame(scene, cam, it, gear, p, layers, used) { t, x, y, s -> if (taken.none { it.inflate(8 * dp).contains(Offset(x, y)) }) label(t, x, y, s, center = true, force = true) } }
 
@@ -161,31 +167,34 @@ object SkyOverlay {
         // four short arcs, until it is large enough to speak for itself
         if (size < 44 * dp) for (i in 0..3) drawArc(p.sun, 45f + i * 90 - 22, 44f, false, Offset(o.x - r, o.y - r), Size(r * 2, r * 2), style = Stroke(1.8f * dp))
         used += Rect(o, min(r, 24 * dp))
-        if (layers.frame) {
+        if (layers.frame) outline(scene, cam, t, g, p.ink.copy(alpha = 0.85f), 1.3f * dp)?.let { (low, w) ->
             val f = g.field
-            if (g.isImaging && f != null) {
-                // an equatorial mount keeps the frame level with the celestial equator, others with the horizon
-                val pole = if (g.mount == Mount.EQ || g.mount == Mount.TRACKER) scene.world * V3(0.0, 0.0, 1.0) else V3(0.0, 1.0, 0.0)
-                val up = (pole - c * (pole dot c)).let { if (it.length() < 1e-6) cam.up else it.normalized() }; val right = c cross up
-                val hw = kotlin.math.tan(f.w * D2R / 2); val hh = kotlin.math.tan(f.h * D2R / 2)
-                val path = Path(); var ok = true; var low = o
-                for ((i, k) in listOf(-1 to -1, 1 to -1, 1 to 1, -1 to 1).withIndex()) {
-                    val v = cam.project(c + right * (hw * k.first) + up * (hh * k.second)); if (v == null) { ok = false; break }
-                    if (i == 0) path.moveTo(v.x.toFloat(), v.y.toFloat()) else path.lineTo(v.x.toFloat(), v.y.toFloat())
-                    if (v.y > low.y) low = Offset(o.x, v.y.toFloat())
-                }
-                val w = f.w * cam.pxPerDeg
-                if (ok && w > 26 * dp && w < this.size.width * 6) {
-                    path.close(); drawPath(path, p.ink.copy(alpha = 0.85f), style = Stroke(1.3f * dp))
-                    if (w > 110 * dp && low.y + 16 * dp < this.size.height) label("${fmt(f.w, 1)}° × ${fmt(f.h, 1)}°", o.x, low.y + 13 * dp, Type.label.copy(color = p.ink2, shadow = shadow))
-                }
-            } else {
-                val m = g.magnifications.first(); val rr = (m.tfov / 2 * cam.pxPerDeg).toFloat()
-                if (m.mag > 1 && rr > 16 * dp && rr < this.size.height * 2) {
-                    drawCircle(p.ink.copy(alpha = 0.8f), rr, o, style = Stroke(1.3f * dp))
-                    if (rr > 50 * dp && o.y + rr + 16 * dp < this.size.height) label("${m.label}, ${fmt(m.tfov, 1)}°", o.x, o.y + rr + 13 * dp, Type.label.copy(color = p.ink2, shadow = shadow))
-                }
-            }
+            if (w > 100 * dp && low + 16 * dp < this.size.height)
+                label(if (g.isImaging && f != null) "${fmt(f.w, 1)}° × ${fmt(f.h, 1)}°" else g.magnifications.first().let { "${it.label}, ${fmt(it.tfov, 1)}°" }, o.x, low + 13 * dp, Type.label.copy(color = p.ink2, shadow = shadow))
         }
+    }
+
+    /** The gear's field around a target at its true size. Returns its lowest point and width on screen, or null when it isn't worth drawing. */
+    private fun DrawScope.outline(scene: SkyScene, cam: SkyCamera, t: Target, g: Gear, color: Color, line: Float): Pair<Float, Float>? {
+        val dp = density; val c = refracted(scene.world * t.vec); val q = cam.project(c) ?: return null; val f = g.field
+        if (g.isImaging && f != null) {
+            // an equatorial mount keeps the frame level with the celestial equator, others with the horizon
+            val pole = if (g.mount == Mount.EQ || g.mount == Mount.TRACKER) scene.world * V3(0.0, 0.0, 1.0) else V3(0.0, 1.0, 0.0)
+            val up = (pole - c * (pole dot c)).let { if (it.length() < 1e-6) cam.up else it.normalized() }; val right = c cross up
+            val hw = kotlin.math.tan(f.w * D2R / 2); val hh = kotlin.math.tan(f.h * D2R / 2); val w = (f.w * cam.pxPerDeg).toFloat()
+            if (w < 26 * dp || w > size.width * 6) return null
+            val path = Path(); var low = 0f
+            for ((i, k) in listOf(-1 to -1, 1 to -1, 1 to 1, -1 to 1).withIndex()) {
+                val v = cam.project(c + right * (hw * k.first) + up * (hh * k.second)) ?: return null
+                if (i == 0) path.moveTo(v.x.toFloat(), v.y.toFloat()) else path.lineTo(v.x.toFloat(), v.y.toFloat())
+                low = max(low, v.y.toFloat())
+            }
+            path.close(); drawPath(path, color, style = Stroke(line))
+            return low to w
+        }
+        val m = g.magnifications.first(); val r = (m.tfov / 2 * cam.pxPerDeg).toFloat()
+        if (m.mag <= 1 || r < 16 * dp || r > size.height * 2) return null
+        drawCircle(color, r, Offset(q.x.toFloat(), q.y.toFloat()), style = Stroke(line))
+        return (q.y.toFloat() + r) to r * 2
     }
 }

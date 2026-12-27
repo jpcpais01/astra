@@ -10,13 +10,20 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
@@ -43,6 +50,8 @@ private val RED = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(0.3f, 0.45f, 
 
 private object Memory {
     val images = object : LruCache<String, ImageBitmap>(24 * 1024) { override fun sizeOf(k: String, v: ImageBitmap) = v.width * v.height * 4 / 1024 }
+    /** how much to brighten each photograph */
+    val gains = java.util.concurrent.ConcurrentHashMap<String, Float>()
     /** be gentle with the survey's server */
     val gate = Semaphore(3)
 }
@@ -53,12 +62,13 @@ fun DrawScope.starField(cat: Catalog, target: Target, fovDeg: Double, tint: Colo
     val px = size.width / 2 / kotlin.math.tan(fovDeg * D2R / 2)
     val near = cos(fovDeg * D2R)
     val s = cat.stars; val limit = clamp(6.5 + 2.4 * kotlin.math.log10(40 / fovDeg), 6.5, 12.0)
+    val small = clamp(size.width / 200.dp.toPx().toDouble(), 0.45, 1.0) // finer stars in a list
     for (i in 0 until s.brighterThan(limit)) {
         val v = s.vec(i); val z = v dot c
         if (z < near) continue
         val x = size.width / 2 - (v dot east) / z * px; val y = size.height / 2 - (v dot north) / z * px
         if (x < 0 || y < 0 || x > size.width || y > size.height) continue
-        val r = (0.5 + (limit - s.mag[i]) * 0.36).dp.toPx(); val b = bvToRgb(s.ci[i].toDouble())
+        val r = ((0.5 + (limit - s.mag[i]) * 0.36) * small).dp.toPx(); val b = bvToRgb(s.ci[i].toDouble())
         val col = if (tint != null) Color(0.8f, 0.12f, 0.08f) else Color(b[0], b[1], b[2])
         drawCircle(Brush.radialGradient(listOf(col.copy(alpha = 0.35f), Color.Transparent), Offset(x.toFloat(), y.toFloat()), r * 3), r * 3, Offset(x.toFloat(), y.toFloat()))
         drawCircle(col, r, Offset(x.toFloat(), y.toFloat()))
@@ -73,6 +83,13 @@ fun DrawScope.starField(cat: Catalog, target: Target, fovDeg: Double, tint: Colo
     }
 }
 
+/** Star fields come out of the survey nearly black: lifts the dim ones, and leaves bright nebulae alone */
+private fun gain(b: Bitmap): Float {
+    val n = 48; val px = IntArray(n * n); val small = Bitmap.createScaledBitmap(b, n, n, true); small.getPixels(px, 0, n, 0, 0, n, n)
+    val mean = px.sumOf { (it shr 16 and 255) + (it shr 8 and 255) + (it and 255) } / 765.0 / px.size
+    return clamp(0.11 / max(mean, 0.001), 1.0, 2.4).toFloat()
+}
+
 /** A square photograph of a patch of sky from the DSS2 colour survey, over a drawn star field while it loads */
 @Composable
 fun SkyPicture(net: Net, catalog: Catalog?, target: Target, fovDeg: Double, pixels: Int, modifier: Modifier = Modifier, drawStars: Boolean = true, onLoaded: (Boolean) -> Unit = {}) {
@@ -80,14 +97,14 @@ fun SkyPicture(net: Net, catalog: Catalog?, target: Target, fovDeg: Double, pixe
     val image by produceState(Memory.images[url], url) {
         if (value == null || Memory.images[url] == null) {
             value = null
-            value = Memory.gate.withPermit { net.image(url) }?.let { b -> withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() } }?.also { Memory.images.put(url, it) }
+            value = Memory.gate.withPermit { net.image(url) }?.let { b -> withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(b, 0, b.size)?.also { Memory.gains[url] = gain(it) }?.asImageBitmap() } }?.also { Memory.images.put(url, it) }
         }
         onLoaded(value != null)
     }
     val fade by animateFloatAsState(if (image != null) 1f else 0f, label = "photo"); val red = tint()
     Box(modifier.background(Color.Black)) {
         if (drawStars && catalog != null && fade < 1f) Canvas(Modifier.fillMaxSize()) { starField(catalog, target, fovDeg, red) }
-        Canvas(Modifier.fillMaxSize()) { image?.let { drawImage(it, dstSize = IntSize(size.width.toInt(), size.height.toInt()), alpha = fade, colorFilter = red) } }
+        Canvas(Modifier.fillMaxSize()) { image?.let { drawImage(it, dstSize = IntSize(size.width.toInt(), size.height.toInt()), alpha = fade, colorFilter = red ?: Memory.gains[url]?.takeIf { g -> g > 1.05f }?.let { g -> ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(g, g, g, 1f) }) }) } }
     }
 }
 
@@ -134,25 +151,54 @@ private fun globe(assets: AssetManager, body: Body, phaseAngle: Double, waxing: 
     return Bitmap.createBitmap(out, n, n, Bitmap.Config.ARGB_8888)
 }
 
-/** A star as a point of its own colour */
+/** How a target sits in the gear's field, all of it in degrees of sky */
+class Framing(/** longest side of the target */ val size: Double, /** sensor sides, or the eyepiece's circle twice; null for the naked eye */ val w: Double?, val h: Double?, val circle: Boolean, /** across the whole picture */ val fov: Double)
+
+fun framing(t: Target, g: Gear): Framing {
+    val size = if (t.body != null) (t.diam ?: 0.0) / 3600 * (if (t.body == Body.Saturn) 2.27 else 1.0) else if (t.kind == Kind.STAR) 0.0 else (t.a ?: 3.0) / 60
+    val f = g.field
+    if (g.isImaging && f != null) return Framing(size, f.w, f.h, false, max(max(f.w, f.h) * 1.1, size * 1.2))
+    if (g.optic.kind == OpticKind.EYE) return Framing(size, null, null, true, if (t.kind == Kind.STAR || t.body != null) 20.0 else max(size * 2.2, 0.15))
+    // the lowest power that holds the target, and the highest for a planet
+    val v = (if (t.kind == Kind.PLANET) g.magnifications.last() else g.magnifications.lastOrNull { it.tfov > size * 1.2 } ?: g.magnifications.first()).tfov
+    return Framing(size, v, v, true, max(v * 1.1, size * 1.2))
+}
+
+/** A target at its true size among the stars, with the gear's frame around it drawn to the same scale */
 @Composable
-fun StarPicture(catalog: Catalog, target: Target, modifier: Modifier = Modifier) {
-    val i = target.star?.i; val b = if (i != null) bvToRgb(catalog.stars.ci[i].toDouble()) else floatArrayOf(1f, 1f, 1f)
-    val c = if (palette.night) palette.ink else Color(b[0], b[1], b[2])
-    Canvas(modifier) {
-        val r = size.minDimension
-        drawCircle(Brush.radialGradient(0f to c, 0.08f to c.copy(alpha = 0.55f), 0.3f to c.copy(alpha = 0.12f), 1f to Color.Transparent, center = center, radius = r / 2), r / 2)
-        drawCircle(lerp(c, Color.White, if (tintless(c)) 0f else 0.7f), r * 0.055f)
+fun FramedPicture(net: Net, catalog: Catalog?, target: Target, snapshot: Snapshot?, gear: Gear, pixels: Int, modifier: Modifier = Modifier, onLoaded: (Boolean) -> Unit = {}) {
+    val f = remember(target.key, target.diam, gear) { framing(target, gear) }; val p = palette; val red = tint()
+    Box(modifier.background(Color.Black).clipToBounds()) {
+        if (target.body == null) SkyPicture(net, catalog, target, f.fov, pixels, Modifier.fillMaxSize(), onLoaded = onLoaded)
+        else {
+            // planets move, so the stars behind them are drawn, not photographed
+            if (catalog != null) Canvas(Modifier.fillMaxSize()) { starField(catalog, target, f.fov, red) }
+            val b = if (target.body == Body.Moon) snapshot?.moon else snapshot?.planets?.first { it.body == target.body }
+            if (b != null) {
+                val part = (f.size / f.fov).toFloat()
+                // too small for its disc to show at this scale: a bright point, as the gear records it
+                Canvas(Modifier.fillMaxSize()) { val r = max(size.minDimension * part / 2, 1.3.dp.toPx()); if (part < 0.03f) { drawCircle(Brush.radialGradient(listOf(p.sun.copy(alpha = 0.55f), Color.Transparent), center, r * 4), r * 4); drawCircle(if (red != null) p.ink else Color(0xFFFFF4E2), r) } }
+                if (part >= 0.03f) GlobePicture(b.body, b.phaseAngle, isWaxing(b, snapshot!!), if (pixels > 300) 640 else 132, Modifier.align(Alignment.Center).fillMaxSize(part))
+            }
+        }
+        if (f.w != null && f.h != null) Canvas(Modifier.fillMaxSize()) {
+            val px = size.width / f.fov; val w = (f.w * px).toFloat(); val h = (f.h * px).toFloat(); val o = Offset(center.x - w / 2, center.y - h / 2)
+            val line = Stroke(if (pixels > 300) 1.3.dp.toPx() else 1.dp.toPx()); val corner = CornerRadius(if (pixels > 300) 3.dp.toPx() else 1.5.dp.toPx())
+            // what falls outside is dimmed
+            val hole = Path().apply { if (f.circle) addOval(Rect(o, Size(w, h))) else addRoundRect(RoundRect(Rect(o, Size(w, h)), corner)) }
+            clipPath(hole, ClipOp.Difference) { drawRect(Color.Black.copy(alpha = 0.5f)) }
+            drawPath(hole, p.ink.copy(alpha = 0.85f), style = line)
+        }
     }
 }
-private fun tintless(c: Color) = c.green < 0.3f
 
-/** The little picture beside a target's name */
+/** A close look at something too small to make out at true scale */
 @Composable
-fun Thumb(net: Net, catalog: Catalog?, target: Target, snapshot: Snapshot?, modifier: Modifier = Modifier) = when {
-    target.body != null -> (if (target.body == Body.Moon) snapshot?.moon else snapshot?.planets?.first { it.body == target.body })?.let { GlobePicture(it.body, it.phaseAngle, isWaxing(it, snapshot!!), 132, modifier) } ?: Box(modifier)
-    target.kind == Kind.STAR -> if (catalog != null) StarPicture(catalog, target, modifier) else Box(modifier)
-    else -> SkyPicture(net, catalog, target, max((target.a ?: 5.0) / 60 * 1.5, 0.12).coerceAtMost(8.0), 150, modifier)
+fun CloseUp(net: Net, catalog: Catalog?, target: Target, snapshot: Snapshot?, modifier: Modifier = Modifier) {
+    val b = if (target.body == null) null else if (target.body == Body.Moon) snapshot?.moon else snapshot?.planets?.first { it.body == target.body }
+    if (b != null) GlobePicture(b.body, b.phaseAngle, isWaxing(b, snapshot!!), 320, modifier.background(Color.Black).padding(10.dp))
+    else SkyPicture(net, catalog, target, max((target.a ?: 3.0) / 60 * 1.7, 0.05), 320, modifier)
 }
+
 /** Whether the lit side is to the west of the disc, right in the northern hemisphere */
 fun isWaxing(b: BodyState, s: Snapshot) = wrap360(b.ra - s.sun.ra) < 180

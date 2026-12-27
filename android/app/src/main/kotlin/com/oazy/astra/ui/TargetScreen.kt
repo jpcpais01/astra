@@ -2,8 +2,10 @@ package com.oazy.astra.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -66,46 +68,22 @@ fun TargetScreen(m: AstraModel, key: String) {
 @Composable
 private fun seen(s: Session, t: Target) = remember(s, t.key) { s.inView(s.path(t)).filter { it.last - it.first >= 5 * 60000L } }
 
-/** What the gear sees: the photograph with the sensor or eyepiece field drawn to scale */
+/** What the gear sees: the target at its true size in the sensor's or eyepiece's field, and a close look when that is tiny */
 @Composable
 private fun Preview(m: AstraModel, s: Session, t: Target, snap: Snapshot) = Box(Modifier.fillMaxWidth().aspectRatio(1.05f).background(Color.Black)) {
-    val g = s.gear; val p = palette; val cat = m.catalog
+    val g = s.gear; val f = remember(t.key, t.diam, g) { framing(t, g) }
     var photo by remember(t.key) { mutableStateOf(false) }
-    var caption = ""
-    when {
-        t.body != null -> {
-            val b = if (t.body == Body.Moon) snap.moon else snap.planets.first { it.body == t.body }
-            GlobePicture(b.body, b.phaseAngle, isWaxing(b, snap), 640, Modifier.align(Alignment.Center).fillMaxWidth(0.68f).aspectRatio(1f))
-            caption = if (t.body == Body.Moon) "${(b.phase * 100).roundToInt()}% lit" else "${fmt(b.diam, 1)}″ across, ${(b.phase * 100).roundToInt()}% lit"
-        }
-        t.kind == Kind.STAR && cat != null -> StarPicture(cat, t, Modifier.fillMaxSize())
-        else -> {
-            val size = (t.a ?: 3.0) / 60
-            val f = g.field; val circle = if (g.isImaging) 0.0 else g.magnifications.firstOrNull { it.tfov > size * 1.2 && it.mag > 1 }?.tfov ?: g.magnifications.first().tfov
-            val showField = if (g.isImaging) f!!.w < max(size * 12, 0.6) else circle < max(size * 14, 1.2)
-            val fov = min(14.0, if (!showField) max(size * 2.2, 0.15) else if (g.isImaging) max(f!!.w * 1.22, size * 1.25) else max(circle * 1.12, size * 1.25))
-            SkyPicture(m.net, cat, t, fov, 720, Modifier.fillMaxWidth().aspectRatio(1f)) { photo = it }
-            if (showField) Canvas(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                val px = this.size.width / fov
-                if (g.isImaging) {
-                    val w = (f!!.w * px).toFloat(); val h = (f.h * px).toFloat(); val o = Offset(center.x - w / 2, center.y - h / 2)
-                    // dim what falls outside the frame
-                    val out = Color.Black.copy(alpha = 0.5f)
-                    drawRect(out, Offset.Zero, Size(this.size.width, max(0f, o.y))); drawRect(out, Offset(0f, o.y + h), Size(this.size.width, max(0f, this.size.height - o.y - h)))
-                    drawRect(out, Offset(0f, o.y), Size(max(0f, o.x), h)); drawRect(out, Offset(o.x + w, o.y), Size(max(0f, this.size.width - o.x - w), h))
-                    drawRoundRect(p.ink.copy(alpha = 0.9f), o, Size(w, h), CornerRadius(3.dp.toPx()), Stroke(1.2.dp.toPx()))
-                } else drawCircle(p.ink.copy(alpha = 0.8f), (circle / 2 * px).toFloat(), style = Stroke(1.2.dp.toPx()))
-            }
-            caption = when {
-                !showField -> "${fmtSize(fov * 60)} across"
-                g.isImaging -> "One ${g.name} frame, ${fmt(f!!.w, 1)}° × ${fmt(f.h, 1)}°"
-                else -> "The ${fmtSize(circle * 60)} view"
-            } + if (photo) ". Photo: DSS2" else ""
-        }
-    }
+    FramedPicture(m.net, m.catalog, t, snap, g, 720, Modifier.fillMaxWidth().aspectRatio(1f)) { photo = it }
+    val field = when { f.w == null -> "${fmtSize(f.fov * 60)} across"; f.circle -> "The ${fmtSize(f.w * 60)} view"; else -> "One ${g.name} frame, ${fmt(f.w, 1)}° × ${fmt(f.h!!, 1)}°" }
+    val caption = field + if (photo && t.body == null) ". Photo: DSS2" else ""
     Box(Modifier.fillMaxWidth().height(110.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.7f), Color.Transparent))))
     Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(70.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black))))
-    T(caption, Type.label, palette.ink2, Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp), lines = 1)
+    val small = f.size > 0 && f.size / f.fov < 0.09
+    T(caption, Type.label, palette.ink2, Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = if (small) 96.dp else 20.dp), lines = 1)
+    if (small) Row(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        T("Close-up", Type.label, palette.ink3, lines = 1)
+        CloseUp(m.net, m.catalog, t, snap, Modifier.size(74.dp).clip(CircleShape).border(1.dp, palette.ink.copy(alpha = 0.35f), CircleShape))
+    }
     RoundButton(Icons.Back, "Back", Modifier.statusBarsPadding().padding(8.dp), glass = true) { m.opened = null }
 }
 
@@ -157,13 +135,12 @@ private fun Look(s: Session, r: Ranked) {
 
 private fun facts(m: AstraModel, t: Target, r: Ranked, snap: Snapshot) = buildList {
     add("Now" to place(r.now.alt, r.now.az).replaceFirstChar { it.uppercase() } + if (r.now.alt > 0 && !m.open.sees(r.now.alt, r.now.az)) ", outside your view" else "")
+    val b = if (t.body == Body.Moon) snap.moon else snap.planets.firstOrNull { it.body == t.body }
+    if (b != null) add("Distance" to (if (b.body == Body.Moon) "%,d km".format(java.util.Locale.US, (b.distAU * Ephemeris.KM_PER_AU).roundToInt()) else "${fmt(b.distAU, 2)} AU") + ", ${fmtLightTime(b.distAU)}")
+    else Distances.of(t)?.let { add("Distance" to fmtDistance(it)) }
     magnitude(t.mag)?.let { add("Magnitude" to it) }
     if (t.a != null) add("Size" to if (t.b != null && t.b != t.a) "${fmtSize(t.a)} × ${fmtSize(t.b)}" else fmtSize(t.a))
     if (t.kind == Kind.DSO && t.mag != null && t.a != null) add("Surface brightness" to "${fmt(surfaceBrightness(t), 1)} mag/arcsec²")
-    t.body?.let { b ->
-        val x = if (b == Body.Moon) snap.moon else snap.planets.first { it.body == b }
-        add("Distance" to if (b == Body.Moon) "%,d km".format(java.util.Locale.US, (x.distAU * Ephemeris.KM_PER_AU).roundToInt()) else "${fmt(x.distAU, 2)} AU")
-    }
-    t.star?.let { x -> x.dist?.let { add("Distance" to "${fmt(it * 3.2616)} light-years") }; x.spectral?.let { add("Spectral type" to it) } }
+    t.star?.spectral?.let { add("Spectral type" to it) }
     add("Right ascension" to fmtRa(t.ra)); add("Declination" to fmtDec(t.dec))
 }

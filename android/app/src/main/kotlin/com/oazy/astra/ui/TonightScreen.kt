@@ -149,7 +149,7 @@ private fun Highlights(m: AstraModel, s: Session) {
     Spacer(Modifier.height(8.dp))
     if (m.highlights.isEmpty()) { Panel(Modifier.fillMaxWidth()) { T(if (m.ranked.isEmpty()) "Judging ${m.catalog?.planned?.size ?: ""} targets for this night." else if (s.open.on) "Nothing stands out in your view with this gear. Try another night, or widen My view in Sky." else "Nothing stands out with this gear. Try another night, or see all targets.", Type.body, palette.ink2) }; return }
     val snap = remember(s, m.time / 600000) { s.snapshot(m.time) }
-    Panel(Modifier.fillMaxWidth(), padding = 0.dp) { m.highlights.take(6).forEachIndexed { i, r -> if (i > 0) Rule(Modifier.padding(start = 88.dp)); TargetRow(m, r, snap, false) { m.opened = r.key } } }
+    Panel(Modifier.fillMaxWidth(), padding = 0.dp) { m.highlights.take(6).forEachIndexed { i, r -> if (i > 0) Rule(Modifier.padding(start = 94.dp)); TargetRow(m, r, snap, false) { m.opened = r.key } } }
 }
 
 @Composable

@@ -14,6 +14,7 @@ private val CREDITS = listOf(
     "Weather" to "Open-Meteo, CC BY 4.0. Seeing is Astra's own estimate from the jet stream and wind gusts.",
     "Stars" to "HYG database by David Nash, CC BY-SA 4.0",
     "Deep sky" to "OpenNGC by Mattia Verga, CC BY-SA 4.0",
+    "Distances" to "OpenNGC, and galpy by Jo Bovy, BSD 3-Clause. Those marked “about” come from redshifts or faint parallaxes.",
     "Constellations" to "d3-celestial by Olaf Frohn, BSD 3-Clause",
     "Photos" to "Digitized Sky Survey 2, colour by CDS Strasbourg. © AURA, AAO and Caltech.",
     "Light pollution" to "Built from NASA Black Marble 2016, calibrated to the World Atlas scale",

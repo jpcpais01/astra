@@ -79,7 +79,7 @@ fun TargetsScreen(m: AstraModel) {
             }
             Box(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 70.dp), contentAlignment = Alignment.Center) { T(text, Type.body.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), palette.ink3) }
         } else LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)) {
-            itemsIndexed(shown, key = { _, r -> r.key }) { i, r -> Column { if (i > 0) Rule(Modifier.padding(start = 88.dp)); TargetRow(m, r, snap, sort == Sort.NOW && query.isBlank()) { m.opened = r.key } } }
+            itemsIndexed(shown, key = { _, r -> r.key }) { i, r -> Column { if (i > 0) Rule(Modifier.padding(start = 94.dp)); TargetRow(m, r, snap, sort == Sort.NOW && query.isBlank()) { m.opened = r.key } } }
         }
     }
 }
@@ -88,7 +88,7 @@ fun TargetsScreen(m: AstraModel) {
 fun TargetRow(m: AstraModel, r: Ranked, snap: Snapshot?, now: Boolean, onClick: () -> Unit) {
     val t = r.target; val clock = LocalClock.current; val at = if (now) r.now else r.best
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-        Thumb(m.net, m.catalog, t, snap, Modifier.size(58.dp).clip(if (t.kind == Kind.DSO) RoundedCornerShape(12.dp) else androidx.compose.ui.graphics.RectangleShape))
+        FramedPicture(m.net, m.catalog, t, snap, m.gear, 200, Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) { T(t.name, Type.name, lines = 1, modifier = Modifier.weight(1f).padding(end = 8.dp)); if (at != null) GradeMark(at.verdict) }
             T(listOfNotNull(typeName(t).takeIf { it != t.name && t.kind != Kind.MOON }, if (t.kind == Kind.DSO) t.alias.substringBefore(" · ").ifEmpty { null } else t.alias.ifEmpty { null }).joinToString(" · "), Type.small, palette.ink3, lines = 1)

@@ -65,6 +65,7 @@ fun SkyScreen(m: AstraModel, active: Boolean) {
     var scene by remember { mutableStateOf<SkyScene?>(null) }
     var size by remember { mutableStateOf(Size(1f, 1f)) }
     var camera by remember { mutableStateOf<SkyCamera?>(null) }
+    var pictured by remember { mutableStateOf<List<Target>>(emptyList()) }
     var layers by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope(); val photos = remember { SkyPhotos(m.net, scope, catalog, density) }
@@ -106,6 +107,7 @@ fun SkyScreen(m: AstraModel, active: Boolean) {
             // at rest only the twinkling and drifting clouds change, and 20 frames a second is plenty for those
             if (moving || state != drawn || seen.any { it.arriving } || !still && n % 3 == 0) {
                 if (moving || state != drawn || camera == null) camera = c
+                pictured = seen.filter { it.fade(c, sc.snap.sun.alt) > 0.2 }.map { it.target }
                 renderer.frame = SkyFrame(sc, c, m.layers, m.red, seen, m.open); view.requestRender(); drawn = state
             }
         }
@@ -136,7 +138,7 @@ fun SkyScreen(m: AstraModel, active: Boolean) {
             onDouble = { x, y -> camera?.let { m.sky.zoomTo(worldToAltAz(it.unproject(x.toDouble(), y.toDouble())), 2.5) } },
         ).semantics { contentDescription = "Live sky. Drag to look around, pinch to zoom, tap an object to select it." }) {
             val sc = scene; val c = camera
-            if (sc != null && c != null) draw(catalog, sc, c, m.layers, m.open, m.saved, p, measure, chosen, m.gear, if (shaping) listOf(top, Rect(center, 16.dp.toPx())) else listOfNotNull(top, bottom, tags.takeIf { m.open.on || m.layers.light != SkyLight.REAL }))
+            if (sc != null && c != null) draw(catalog, sc, c, m.layers, m.open, m.saved, p, measure, chosen, m.gear, pictured, if (shaping) listOf(top, Rect(center, 16.dp.toPx())) else listOfNotNull(top, bottom, tags.takeIf { m.open.on || m.layers.light != SkyLight.REAL }))
             if (shaping) {
                 val r = 13.dp.toPx()
                 drawCircle(p.sun, r, style = androidx.compose.ui.graphics.drawscope.Stroke(1.8.dp.toPx())); drawCircle(p.sun, 1.8.dp.toPx())
@@ -308,7 +310,7 @@ private fun LayerSheet(m: AstraModel, onClose: () -> Unit) = Sheet("What to show
         Switch("Milky Way", l.milkyWay) { m.choose(l.copy(milkyWay = it)) }
         Switch("Clouds", l.clouds, "As forecast for the chosen time") { m.choose(l.copy(clouds = it)) }
         Switch("Ground", l.ground) { m.choose(l.copy(ground = it)) }
-        Switch("My gear's frame", l.frame, "Around the selected object, at its true size") { m.choose(l.copy(frame = it)) }
+        Switch("My gear's frame", l.frame, "Around photos and the selected object, at true size") { m.choose(l.copy(frame = it)) }
         Switch("Height and compass grid", l.grid) { m.choose(l.copy(grid = it)) }
     }
 }
