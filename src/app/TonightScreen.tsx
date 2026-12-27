@@ -56,7 +56,7 @@ function Hero({ s }: { s: Session }) {
   const sky = cloud == null ? (state === 'loading' ? 'Fetching the forecast.' : !m.weather.value ? "No forecast right now, so clouds aren't counted." : 'Too far ahead for a cloud forecast.')
     : clear && clear[1] - clear[0] > (n.window[1] - n.window[0]) * 0.9 ? 'Clear all night.' : clear ? `Clear from ${clock.range(clear)}.` : cloud > 0.6 ? 'Cloudy most of the night.' : 'Clouds come and go.';
   return (
-    <div class="t-hero">
+    <div class="t-sky">
       <T s="hero" as="h1">{word}</T>
       <T c="ink2" as="p">{sky}<br />{n.hasDarkness ? `Dark from ${clock.range(n.window)}.` : `It never gets fully dark. Darkest around ${clock.time(n.middle)}.`}</T>
       {(state === 'offline' || state === 'stale') && <SolidButton i="refresh" quiet onClick={m.refreshWeather}>{m.weather.value ? 'Update the forecast' : 'Try the forecast again'}</SolidButton>}

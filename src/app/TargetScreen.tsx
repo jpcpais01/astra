@@ -58,7 +58,7 @@ function Preview({ s, t, snap, children }: { s: Session; t: Target; snap: Snapsh
   return (
     <div class="d-preview">
       <FramedPicture t={t} snap={snap} gear={g} size={720} onPhoto={setPhoto} />
-      <div class="d-caption"><T s="label" c="ink2" one>{field + (photo && !t.body ? '. Photo: DSS2' : '')}</T>{small && <span class="d-close"><T s="label" c="ink3" as="span">Close-up</T><CloseUp t={t} snap={snap} /></span>}</div>
+      <div class="d-caption"><T s="label" c="ink2">{field + (photo && !t.body ? '. Photo: DSS2' : '')}</T>{small && <span class="d-close"><T s="label" c="ink3" as="span">Close-up</T><CloseUp t={t} snap={snap} /></span>}</div>
       {children}
     </div>
   );

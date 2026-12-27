@@ -4,20 +4,19 @@ An all-in-one web app for astronomers and stargazers: plan a night under your ow
 
 ## What's inside
 
-**Sky tonight**: a physically based planner for any place and time.
-- Pick a site on the map or search a city. Light pollution comes from a Black Marble model calibrated to the Falchi World Atlas, so each site gets a Bortle class and a zenith brightness in mag/arcsec².
-- Weather comes from Open-Meteo: hourly cloud layers, humidity, wind and aerosol optical depth, plus a seeing estimate. Past dates use the historical archive.
-- 119,625 HYG stars, OpenNGC deep-sky objects and the planets (astronomy-engine) are drawn on a WebGL sky dome, which also models extinction, twilight, moonlight and the Milky Way.
-- Each target gets a visibility grade for your gear (telescope, eyepiece or camera sensor, lens). The grade weighs surface brightness against sky brightness, image scale, field of view, altitude and cloud cover, and the target card says when the object is best placed.
-- The night timeline shows darkness, Moon up and cloud cover. You can also find darker sites nearby.
+**Tonight, Sky, Targets and Gear**: the same app as [Astra for Android](android/README.md), laid out for phones, tablets and PCs.
+- Tonight shows when it is dark and clear, the best targets for your gear and the next seven nights. Weather comes from Open-Meteo, light pollution from a Black Marble model calibrated to the Falchi World Atlas.
+- Sky is a WebGL 2 dome with 119,625 HYG stars, OpenNGC deep-sky objects, the planets, extinction, twilight, moonlight and the Milky Way. On a phone it can follow where you point.
+- Each target shows roughly how long to shoot it, or how easy it is to see through an eyepiece. That weighs its surface brightness against your sky, your gear, its height and the Moon.
+- My view marks the parts of the sky you can see from your spot, and every list and time follows it.
 
-**Cosmos**: a seamless 3D zoom from planetary surfaces out to the Local Group.
+**Cosmos** (at `/cosmos`): a seamless 3D zoom from planetary surfaces out to the Local Group.
 - Planets and moons sit at their real positions and orientations for the chosen time. Their textures go up to 8k and stream in as you approach. Earth has clouds, night lights, an ocean glint and an atmosphere. Saturn's rings cast and receive shadows, and eclipses darken the bodies they fall on.
 - Stars are placed in true 3D from parallaxes, and the focused star gets an animated photosphere.
 - Nebulae are ray-marched volumes. The Milky Way is a procedural barred spiral built on the Reid et al. (2019) arm layout, with globular clusters and real galaxy images placed by RA/Dec and distance.
 - Rendering uses an HDR pipeline with bloom and ACES tone mapping. The engine is camera-relative and works in float64, with logarithmic depth from metres to megaparsecs.
 
-**Astro**: an agent on the Claude API with tools to read app state, set location, time and gear, search targets, show objects in the sky, fly the 3D camera, toggle layers, read the forecast and find dark sites. It can also search the web.
+**Astro** (also at `/cosmos`): an agent on the Claude API with tools to read app state, set location, time and gear, search targets, show objects in the sky, fly the 3D camera, toggle layers, read the forecast and find dark sites. It can also search the web.
 
 ## Run it
 
@@ -49,12 +48,11 @@ Note that `/api/astro` has no authentication or rate limiting yet. Anyone who fi
 
 ```
 api/astro.ts          Vercel function: one Claude turn per request, streamed as SSE
-src/astro/            ephemerides, gear optics, sky quality, visibility grading
-src/data/             catalogues, light pollution grid, weather
-src/sky/              sky dome renderer (WebGL)
+src/core/             the engine, a TypeScript port of android/core: keep the two in step
+src/gl/               sky renderer (WebGL 2), sharing its shaders with the Android app
+src/app/              the four screens, for phone and PC
 src/cosmos/           3D engine: bodies, stars, nebulae, galaxy, post-processing, UI
 src/agent/            Astro chat UI, tool schema and tool runner (runs in the browser)
-src/ui/               panels, top bar, credits
 public/data/          compact runtime catalogues built by scripts/build_data.py
 public/tex/           WebP textures built by scripts/build_textures.py (see CREDITS.md)
 ```
@@ -75,7 +73,7 @@ The input files and their licences are listed at the top of each script.
 The in-app Credits panel (the ⓘ button) lists every source. In short:
 - HYG v4.1 and OpenNGC (CC BY-SA 4.0)
 - d3-celestial constellations (BSD-3)
-- Distances in the Android app: OpenNGC, galpy (BSD-3) and published values, built by `scripts/build_distances.py`
+- Distances: OpenNGC, galpy (BSD-3) and published values, built by `scripts/build_distances.py`
 - astronomy-engine (MIT)
 - Open-Meteo (CC BY 4.0)
 - NASA, USGS and NOAA imagery (public domain)
