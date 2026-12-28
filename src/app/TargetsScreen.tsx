@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fold } from '../core/catalog';
 import { isImaging } from '../core/gear';
 import type { Ranked } from '../core/session';
+import { bortle } from '../core/skyquality';
 import { dayName } from '../core/time';
 import * as m from './model';
 import { Field, Segments, T, useLater } from './parts';
@@ -45,7 +46,7 @@ export function TargetsScreen() {
         </>}
       </div>
       {shown.length > 0 ? <>
-        {isImaging(m.gear.value) && shown.some((r) => r.best?.verdict.minutes != null) && <T s="label" c="ink3" class="l-note">{searching ? 'The time is how long to shoot.' : 'Best picks first. The time is how long to shoot.'}</T>}
+        {isImaging(m.gear.value) && shown.some((r) => r.best?.verdict.minutes != null) && <T s="label" c="ink3" class="l-note">{`${searching ? 'How' : 'Best picks first, with how'} long to shoot under Bortle ${bortle(s!.sqm)}.`}</T>}
         <div class="r-list">{shown.slice(0, count).map((r) => <TargetRow key={r.target.key} r={r} snap={snap} />)}</div>
         {shown.length > count && <div ref={end} style={{ height: '1px' }} />}
       </> : !waiting && <T c="ink3" class="l-empty">{searching ? `Nothing called “${q.trim()}” in the catalogue.` : !s || !ranked.length ? "Working out what's up tonight." : of === 'saved' ? "Save targets with the ribbon on their page, and they'll be listed here."

@@ -6,6 +6,7 @@ import { fieldOf, gearName, isImaging, maxSub, smartOf } from '../core/gear';
 import { fmt, fmtSize } from '../core/math';
 import { LONGEST, filterFor, fmtMinutes, mosaic } from '../core/quality';
 import { moonPhaseName, within, type Ranked, type Session, type Snapshot } from '../core/session';
+import { bortle } from '../core/skyquality';
 import type { Span } from '../core/time';
 import * as m from './model';
 import { Keys, NightChart } from './night';
@@ -84,6 +85,8 @@ function How({ s, r, seen }: { s: Session; r: Ranked; seen: Span[] | null }) {
     else {
       const total = Math.min(need, LONGEST), open = seen ? Math.floor(seen.reduce((a, x) => a + x[1] - x[0], 0) / 60000) : Infinity, [w, h] = mosaic(t, fieldOf(g)!);
       rows.push(['Exposures', `${Math.max(1, Math.floor((total * 60) / sub))} × ${fmt(sub, sub < 5 ? 1 : 0)} s${smart && g.mount === 'eq' ? ' in EQ mode' : ''}`]);
+      const b = `Bortle ${bortle(s.sqm)}`, dark = at.verdict.darkMinutes;
+      rows.push(['Light pollution', dark != null && dark < need ? `${b}. Only ${fmtMinutes(dark)} in a dark sky` : b]);
       if (open < total) rows.push(['In your view for', `${fmtMinutes(open)}, so spread it over several nights`]);
       if (w * h > 1) rows.push(['Framing', `${w} × ${h} mosaic`]);
     }

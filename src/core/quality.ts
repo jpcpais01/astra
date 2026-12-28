@@ -4,18 +4,18 @@
 import type { Target } from './catalog';
 import { areaM2, dawes, fieldOf, isImaging, magnifications, maxSub, mountOf, smartOf, type Field, type Filter, type Gear, type Magnification, type Optic, type SmartScope } from './gear';
 import { clamp, fmt, fmtSize } from './math';
-import { airmass, nelm } from './skyquality';
+import { NATURAL_SKY, airmass, nelm } from './skyquality';
 
 export interface Conditions { skySB: number; k: number; seeing: number; alt: number; az: number; sunAlt: number; lat: number }
 /** How much a target asks of you: the one judgement the app shows */
 export type Effort = 'easy' | 'medium' | 'hard' | 'out';
 export interface Verdict {
-  score: number; notes: string[]; detail: [string, string][]; /** exposure that makes a good picture of a deep-sky object */ minutes?: number;
+  score: number; notes: string[]; detail: [string, string][]; /** exposure that makes a good picture of a deep-sky object */ minutes?: number; /** the same under a natural sky, without light pollution or the Moon */ darkMinutes?: number;
   effort: Effort; /** "20 min" of exposure, or how easy it is to see */ label: string;
 }
 /** The most exposure worth suggesting for one night */
 export const LONGEST = 300;
-const STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 150, 180, 240, 300];
+const STEPS = [5, 10, 15, 20, 25, 30, 40, 50, 60, 90, 120, 150, 180, 240, 300];
 export const fmtMinutes = (m: number) => (m < 60 ? `${m} min` : `${fmt(m / 60, m % 60 ? 1 : 0)} h`);
 /** exposure the signal is judged at; what a target needs follows from it */
 const JUDGED = 60;
@@ -39,16 +39,16 @@ function pointLimit(g: Gear, m: Magnification, sky: number) {
 const toScore = (logMargin: number) => clamp(50 + 40 * logMargin, 0, 100);
 const seeingAt = (c: Conditions) => c.seeing * airmass(Math.max(c.alt, 5)) ** 0.6;
 
-export const verdict = (score: number, notes: string[], detail: [string, string][], minutes?: number): Verdict => {
+export const verdict = (score: number, notes: string[], detail: [string, string][], minutes?: number, darkMinutes?: number): Verdict => {
   const effort: Effort = minutes != null ? (score <= 0 || minutes > LONGEST ? 'out' : minutes <= 30 ? 'easy' : minutes <= 120 ? 'medium' : 'hard') : score >= 65 ? 'easy' : score >= 48 ? 'medium' : score >= 30 ? 'hard' : 'out';
   const label = effort === 'out' ? (score <= 0 ? 'Not up' : minutes != null ? `Over ${fmtMinutes(LONGEST)}` : 'Too faint') : minutes != null ? fmtMinutes(minutes) : { easy: 'Easy', medium: 'Visible', hard: 'Hard' }[effort];
-  return { score, notes, detail, minutes, effort, label };
+  return { score, notes, detail, minutes, darkMinutes, effort, label };
 };
-function finish(score: number, c: Conditions, notes: string[], detail: [string, string][], need?: number) {
-  const minutes = need == null ? undefined : STEPS.find((s) => s >= need * 0.9) ?? Infinity;
-  if (c.alt < 0) return verdict(0, ['Below the horizon'], detail, minutes);
+function finish(score: number, c: Conditions, notes: string[], detail: [string, string][], need?: number, needDark?: number) {
+  const round = (x?: number) => (x == null ? undefined : STEPS.find((s) => s >= x * 0.9) ?? Infinity), minutes = round(need), dark = round(needDark);
+  if (c.alt < 0) return verdict(0, ['Below the horizon'], detail, minutes, dark);
   if (c.alt < 15) { score *= 0.55 + 0.03 * c.alt; notes.unshift(`Low in the sky at ${fmt(c.alt)}°`); }
-  return verdict(Math.round(score), notes, detail, minutes);
+  return verdict(Math.round(score), notes, detail, minutes, dark);
 }
 
 /** Judges the view through clear air. Clouds are reported separately, so a cloudy forecast doesn't hide what is up. */
@@ -112,8 +112,9 @@ function evalImaging(t: Target, g: Gear, c: Conditions): Verdict {
   const narrow = !!smartOf(g)?.filters.some((q) => q.narrow) && isEmission(t.type);
   const area = areaM2(g) * g.optic.transmission * (cam.mono ? 1 : 0.6);
   const sb = surfaceBrightness(t) - (BOOST[t.type] ?? 0.5) * 0.6 + c.k * x, bin = Math.max(1, Math.round(1.5 / f.scale)), px = (f.scale * bin) ** 2;
-  const obj = F0 * 10 ** (-0.4 * sb) * px * area * cam.qe * (narrow ? 0.6 : 1), sky = F0 * 10 ** (-0.4 * c.skySB) * px * area * cam.qe * (narrow ? 0.12 : 1);
-  const exposure = n * sub, snr = (obj * exposure) / Math.sqrt((obj + sky) * exposure + n * (cam.rn * bin) ** 2 + 0.002 * exposure * bin * bin);
+  const obj = F0 * 10 ** (-0.4 * sb) * px * area * cam.qe * (narrow ? 0.6 : 1), glow = (sb: number) => F0 * 10 ** (-0.4 * sb) * px * area * cam.qe * (narrow ? 0.12 : 1);
+  const sky = glow(c.skySB), natural = Math.min(glow(NATURAL_SKY), sky);
+  const exposure = n * sub, snrUnder = (back: number) => (obj * exposure) / Math.sqrt((obj + back) * exposure + n * (cam.rn * bin) ** 2 + 0.002 * exposure * bin * bin), snr = snrUnder(sky);
   // structure shows at lower signal when it spans many pixels
   let lm = Math.log10(Math.max(snr, 0.01) / 3.5) + 0.3 * Math.log10(clamp((t.a ?? 1) / 5, 0.5, 12));
   if (t.kind === 'star') return finish(toScore(Math.max(lm, 0.6)), c, notes, detail);
@@ -123,10 +124,11 @@ function evalImaging(t: Target, g: Gear, c: Conditions): Verdict {
   if (c.skySB < 19.5 && !narrow) notes.push(isEmission(t.type) ? 'Bright sky: a narrowband filter helps' : 'Bright sky: give it more time');
   if (!mountOf(g).tracks) notes.push('Untracked: short exposures only');
   detail.push(['Signal to noise', `${fmt(snr, snr < 10 ? 1 : 0)} per pixel`], ['Exposures', `${fmt(n)} × ${fmt(sub, sub < 5 ? 1 : 0)} s`], ['Exposure limit', limit], ['Fills', `${Math.round(Math.min(fill, 9.99) * 100)}% of the frame`]);
-  return finish(toScore(lm), c, notes, detail, exposureFor(lm));
+  const dark = exposureFor(lm + Math.log10(snrUnder(natural) / snr));
+  return finish(toScore(lm), c, notes, detail, dark * ((obj + sky) / (obj + natural)) ** 0.75, dark);
 }
 /**
- * Minutes that make a picture worth keeping. Signal over noise grows with the square root of time, but the judgement is of
+ * Minutes that make a picture worth keeping under a natural sky; light pollution then multiplies them. Signal over noise grows with the square root of time, but the judgement is of
  * an object's average surface: a faint one shows its bright heart sooner, and even a bright one gains from a proper stack.
  */
 const exposureFor = (lm: number) => Math.max(10, JUDGED * (10 ** (2 * (0.2 - lm))) ** 0.6);
