@@ -1,10 +1,6 @@
 package com.oazy.astra.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -22,7 +18,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -47,19 +42,6 @@ fun nightBrush(n: Night, p: Palette, width: Float): Brush {
     }.toTypedArray().let { if (it.size < 2) arrayOf(0f to p.card, 1f to p.card) else it }, startX = 0f, endX = width)
 }
 private fun Brush.Companion.horizontalGradient(stops: Array<Pair<Float, Color>>, startX: Float, endX: Float) = horizontalGradient(*stops, startX = startX, endX = endX)
-
-/** Drag sideways anywhere on it to choose a time; vertical swipes still scroll the page */
-fun Modifier.timeDrag(span: LongRange, onTime: (Long) -> Unit, onEnd: () -> Unit = {}): Modifier = pointerInput(span) {
-    awaitEachGesture {
-        fun at(x: Float) = span.first + ((span.last - span.first) * (x / size.width).coerceIn(0f, 1f)).toLong()
-        val down = awaitFirstDown()
-        var moved = false
-        val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { c, _ -> c.consume(); moved = true; onTime(at(c.position.x)) }
-        if (slop != null) horizontalDrag(slop.id) { it.consume(); onTime(at(it.position.x)) }
-        else if (!moved && currentEvent.changes.none { it.isConsumed } && currentEvent.changes.none { it.pressed }) onTime(at(down.position.x))
-        onEnd()
-    }
-}
 
 /** Clouds, the Moon and, on a target's page, its height through one night */
 @Composable
