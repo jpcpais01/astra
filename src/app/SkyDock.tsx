@@ -1,5 +1,5 @@
 // What sits at the foot of the sky: the selected object, and the time slider.
-import { useMemo, useRef } from 'preact/hooks';
+import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { typeName } from '../core/catalog';
 import { clamp, fmt, fmtSize } from '../core/math';
 import type { Session } from '../core/session';
@@ -31,27 +31,62 @@ export function SelectedCard({ s, id }: { s: Session; id: string }) {
   );
 }
 
+const WEIGHT = 24, SETTLE = 70, TAP = 4, EDGE = 9;
+/** Dragging the time: it moves with the finger from the first pixel, heavy at first and then one to one, and glides to rest.
+ *  Pressing alone changes nothing, and a tap glides to that spot. */
+function useGlide(a: number, b: number) {
+  const g = useRef({ id: -1, x: 0, from: 0, goal: 0, shown: 0, far: 0, frame: 0, last: 0 }).current;
+  const stop = () => { cancelAnimationFrame(g.frame); g.frame = 0; g.id = -1; };
+  useEffect(() => stop, [a, b]);
+  const step = (now: number) => {
+    g.shown += (g.goal - g.shown) * (1 - Math.exp(-Math.min(now - g.last, 100) / SETTLE)); g.last = now;
+    // within half a minute there is nothing left to see
+    if (Math.abs(g.goal - g.shown) < 30000) { g.shown = g.goal; g.frame = 0; } else g.frame = requestAnimationFrame(step);
+    m.choose(g.shown);
+  };
+  const go = (to: number) => { g.goal = clamp(to, a, b); if (!g.frame && g.goal !== g.shown) { g.last = performance.now(); g.frame = requestAnimationFrame(step); } };
+  const width = (e: PointerEvent) => (e.currentTarget as Element).getBoundingClientRect().width - 2 * EDGE;
+  return {
+    stop,
+    press: (e: PointerEvent) => {
+      if (g.id >= 0 || e.button) return;
+      (e.currentTarget as Element).setPointerCapture(e.pointerId); cancelAnimationFrame(g.frame); g.frame = 0;
+      g.id = e.pointerId; g.x = e.clientX; g.far = 0; g.from = g.goal = g.shown = clamp(m.time.peek(), a, b);
+    },
+    move: (e: PointerEvent) => {
+      if (e.pointerId !== g.id) return;
+      const d = e.clientX - g.x, far = Math.abs(d); g.far = Math.max(g.far, far);
+      go(g.from + Math.sign(d) * (far - WEIGHT * (1 - Math.exp(-far / WEIGHT))) * ((b - a) / width(e)));
+    },
+    release: (e: PointerEvent) => {
+      if (e.pointerId !== g.id) return; g.id = -1;
+      if (e.type === 'pointerup' && g.far < TAP) go(a + (b - a) * clamp((e.clientX - (e.currentTarget as Element).getBoundingClientRect().left - EDGE) / width(e), 0, 1));
+    },
+  };
+}
+
 /** The night from sunset to sunrise: the one place where the time can be changed */
 export function TimeBar({ s }: { s: Session }) {
-  const n = s.night, [a, b] = n.span, t = m.time.value, live = m.live.value, clock = m.clock.value, held = useRef(false);
+  const n = s.night, [a, b] = n.span, t = m.time.value, live = m.live.value, clock = m.clock.value;
   const day = live ? 'Now' : m.date.value === m.today.value ? 'Tonight' : dayName(m.date.value);
-  const at = (e: PointerEvent) => { const r = (e.currentTarget as Element).getBoundingClientRect(); m.choose(a + (b - a) * clamp((e.clientX - r.left - 9) / (r.width - 18), 0, 1)); };
+  const glide = useGlide(a, b);
+  const back = !live && m.date.value === m.today.value;
   const key = (e: KeyboardEvent) => {
     const step = { ArrowRight: 10, ArrowUp: 10, ArrowLeft: -10, ArrowDown: -10, PageUp: 60, PageDown: -60 }[e.key], to = e.key === 'Home' ? a : e.key === 'End' ? b : step ? t + step * 60000 : null;
-    if (to != null) { e.preventDefault(); m.choose(clamp(to, a, b)); }
+    if (to != null) { e.preventDefault(); glide.stop(); m.choose(clamp(to, a, b)); }
   };
   return (
     <div class="k-time">
-      <div class="k-time-now"><T s="strong" one>{clock.time(t)}</T><T s="label" c="ink3" one>{day}</T></div>
+      {back ? <button class="k-time-now" title="Back to now" onClick={() => { glide.stop(); m.goLive(); }}><T s="strong" as="span" one>{clock.time(t)}</T><T s="label" as="span" one>Back to now</T></button>
+        : <div class="k-time-now"><T s="strong" one>{clock.time(t)}</T><T s="label" c="ink3" one>{day}</T></div>}
       <div class="k-slider" role="slider" tabIndex={0} aria-label="Time of night" aria-valuemin={a} aria-valuemax={b} aria-valuenow={clamp(t, a, b)} aria-valuetext={clock.time(t)} onKeyDown={key}
-        onPointerDown={(e) => { held.current = true; e.currentTarget.setPointerCapture(e.pointerId); at(e); }} onPointerMove={(e) => { if (held.current) at(e); }} onPointerUp={() => { held.current = false; }} onPointerCancel={() => { held.current = false; }}>
+        onPointerDown={glide.press} onPointerMove={glide.move} onPointerUp={glide.release} onPointerCancel={glide.release}>
         <Drawing draw={(c, w, h, p) => {
           const y = h / 2, x = (q: number) => 9 + clamp((q - a) / (b - a), 0, 1) * (w - 18), bar = (x0: number, x1: number, fill: string | CanvasGradient) => { c.fillStyle = fill; c.beginPath(); c.roundRect(x0, y - 4, x1 - x0, 8, 4); c.fill(); };
           bar(0, w, nightGradient(c, n, p, w)); bar(0, w, p.line); bar(x(n.window[0]), x(n.window[1]), alpha(p.ink, 0.16));
           c.fillStyle = p.ink; c.beginPath(); c.arc(x(t), y, 9, 0, 7); c.fill();
         }} />
       </div>
-      {!live && m.date.value === m.today.value && <button class="k-now t-small" onClick={m.goLive}>Back to now</button>}
     </div>
   );
 }

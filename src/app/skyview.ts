@@ -61,7 +61,7 @@ export class SkyView {
     // at rest only the twinkling and drifting clouds change, and 20 frames a second is plenty for those
     if (!changed && !arriving && (this.still.matches || this.n % 3)) return;
     this.renderer.draw({ scene, camera: c, layers, red: red.peek(), photos: this.seen, open });
-    if (moving) this.pace(gap);
+    if (moving || scene !== this.drawn[0]) this.pace(gap);
     if (!changed && !arriving) return;
     this.drawn = state; this.camera = c; this.pictured = this.seen.filter((p) => p.fade(c, scene.snap.sun.alt) > 0.2).map((p) => p.target);
     this.write(); this.onAim(c);
