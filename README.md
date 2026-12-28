@@ -75,6 +75,7 @@ The input files and their licences are listed at the top of each script.
 The in-app Credits panel (the ⓘ button) lists every source. In short:
 - HYG v4.1 and OpenNGC (CC BY-SA 4.0)
 - d3-celestial constellations (BSD-3)
+- Distances in the Android app: OpenNGC, galpy (BSD-3) and published values, built by `scripts/build_distances.py`
 - astronomy-engine (MIT)
 - Open-Meteo (CC BY 4.0)
 - NASA, USGS and NOAA imagery (public domain)
