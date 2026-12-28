@@ -77,7 +77,7 @@ fun TargetsScreen(m: AstraModel) {
             }
             Box(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 70.dp), contentAlignment = Alignment.Center) { T(text, Type.body.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center), palette.ink3) }
         } else LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)) {
-            if (m.gear.isImaging && shown.any { it.best?.verdict?.minutes != null }) item { T("Best picks first. The time is how long to shoot.", Type.label, palette.ink3, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) }
+            if (s != null && m.gear.isImaging && shown.any { it.best?.verdict?.minutes != null }) item { T("Best picks first, with how long to shoot under Bortle ${bortle(s.sqm)}.", Type.label, palette.ink3, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)) }
             itemsIndexed(shown, key = { _, r -> r.key }) { i, r -> Column { if (i > 0) Rule(Modifier.padding(start = 94.dp)); TargetRow(m, r, snap) { m.opened = r.key } } }
         }
     }
