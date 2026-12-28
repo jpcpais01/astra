@@ -5,10 +5,9 @@
 //      km layer   – Sun, planets, moons, rings, orbits, belts (logarithmic depth)
 //  · HDR → bloom → filmic tone map (post.ts)
 import * as THREE from 'three';
-import { A } from '../astro/ephem';
-import { EQ2ECL, GAL2EQ, M3, mulMM, mulMV, radec2vec, V3, bvToRgb, D2R, clamp, smooth } from '../astro/math';
-import type { StarData, StarName } from '../data/catalog';
-import { norm } from '../data/catalog';
+import { A } from '../core/ephemeris';
+import { EQ2ECL, GAL2EQ, M3, mulMM, mulMV, radec2vec, V3, bvToRgb, D2R, clamp, smooth } from '../core/math';
+import { fold, type StarData, type StarName } from '../core/catalog';
 import { BODIES, BODY, KEPLER, BodyDef } from './bodies';
 import { COSMOS_TARGETS, CosmosTarget, NEBULAE, CLUSTERS, GALAXIES } from './targets';
 import * as S from './shaders';
@@ -483,17 +482,17 @@ export class Cosmos {
 
   /** Resolve free text ("mars", "M42", "Betelgeuse", "andromeda") to a focus key */
   resolve(q: string): string | null {
-    const n = norm(q).replace(/^the /, '');
+    const n = fold(q).replace(/^the /, '');
     if (!n) return null;
-    const body = BODIES.find((b) => norm(b.name) === n || norm(b.id) === n);
+    const body = BODIES.find((b) => fold(b.name) === n || fold(b.id) === n);
     if (body) return body.id;
     if (/^star:\d+$/.test(q)) return q;
     const m = n.match(/^m ?(\d{1,3})$/); const mk = m ? `M${m[1]}` : null;
-    for (const t of COSMOS_TARGETS) if ((mk && t.aliases.includes(mk)) || norm(t.name) === n || t.aliases.some((a) => norm(a) === n) || norm(t.key) === n) return t.key;
-    const s = this.starNames.find((x) => (x.n && norm(x.n) === n) || (x.b && norm(x.b) === n) || (x.hip && `hip ${x.hip}` === n));
+    for (const t of COSMOS_TARGETS) if ((mk && t.aliases.includes(mk)) || fold(t.name) === n || t.aliases.some((a) => fold(a) === n) || fold(t.key) === n) return t.key;
+    const s = this.starNames.find((x) => (x.n && fold(x.n) === n) || (x.b && fold(x.b) === n) || (x.hip && `hip ${x.hip}` === n));
     if (s) return `star:${s.i}`;
-    for (const t of COSMOS_TARGETS) if (norm(t.name).includes(n) || t.aliases.some((a) => norm(a).includes(n))) return t.key;
-    const s2 = this.starNames.find((x) => x.n && norm(x.n).startsWith(n));
+    for (const t of COSMOS_TARGETS) if (fold(t.name).includes(n) || t.aliases.some((a) => fold(a).includes(n))) return t.key;
+    const s2 = this.starNames.find((x) => x.n && fold(x.n).startsWith(n));
     return s2 ? `star:${s2.i}` : null;
   }
 

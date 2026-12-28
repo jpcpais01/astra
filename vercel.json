@@ -6,6 +6,7 @@
   "functions": {
     "api/astro.ts": { "maxDuration": 300 }
   },
+  "rewrites": [{ "source": "/(sky|targets|gear|cosmos)", "destination": "/index.html" }],
   "headers": [
     {
       "source": "/tex/(.*)",

@@ -1,15 +1,13 @@
+import { computed } from '@preact/signals';
 import { useMemo, useState } from 'preact/hooks';
-import { cosmosInfo, cosmosLabels, cosmosOrbits, getCosmos } from './state';
-import { BODIES } from './bodies';
-import { CLUSTERS, GALAXIES, NEBULAE, VIEWS } from './targets';
-import { chatOpen, cosmosAim, goLive, live, lowFx, selected, setTime, simTime, skyAim, timeRate, view } from '../state';
-import { starNames, dsoList } from '../astro/session';
-import { norm } from '../data/catalog';
-import { I } from '../ui/icons';
-import { glassTrack } from '../ui/TopBar';
 import { askAstro } from '../agent/client';
+import { catalog, session, showInSky } from '../app/model';
+import { fold, type StarName } from '../core/catalog';
+import { BODIES } from './bodies';
 import { AU_KM, LY_KM } from './Cosmos';
-import { vec2radec } from '../astro/math';
+import { I } from './icons';
+import { chatOpen, cosmosAim, cosmosInfo, cosmosLabels, cosmosOrbits, glassTrack, goLive, live, lowFx, simTime, timeRate } from './state';
+import { CLUSTERS, GALAXIES, NEBULAE, VIEWS } from './targets';
 
 export function fDist(km: number) {
   if (km < 1) return `${Math.round(km * 1000)} m`;
@@ -31,6 +29,8 @@ function fLight(km: number) {
 
 type Tab = 'tours' | 'solar' | 'stars' | 'deep';
 const RATES: [number, string][] = [[-86400 * 7, '−1 wk/s'], [-86400, '−1 d/s'], [0, 'Pause'], [1, 'Real'], [3600, '1 h/s'], [86400, '1 d/s'], [86400 * 30, '1 mo/s']];
+// left out where there is no room
+const FAR = new Set([-86400 * 7, -86400, 86400 * 30]);
 
 export function CosmosUI() {
   return (
@@ -42,33 +42,35 @@ export function CosmosUI() {
   );
 }
 
+const NONE: StarName[] = [];
 function fly(key: string) { cosmosAim.value = { target: key, n: Date.now() }; }
+
+const focused = computed(() => cosmosInfo.value?.key);
+const Item = ({ k, name, sub, glyph }: { k: string; name: string; sub?: string; glyph?: string }) => (
+  <button class={`cn-item${focused.value === k ? ' on' : ''}`} onClick={() => fly(k)}>
+    <span class={`cn-glyph g-${glyph || 'dot'}`} />
+    <span class="cn-name">{name}</span>
+    {sub && <span class="cn-sub">{sub}</span>}
+  </button>
+);
 
 function CosmosNav() {
   const [tab, setTab] = useState<Tab>('tours');
   const [q, setQ] = useState('');
-  const [open, setOpen] = useState(true);
-  const focus = cosmosInfo.value?.key;
-  const names = starNames.value;
+  const [open, setOpen] = useState(() => matchMedia('(min-width: 821px)').matches);
+  const focus = focused.value;
+  const names = catalog.value?.starNames ?? NONE;
   const brightStars = useMemo(() => names.filter((s) => s.n).slice(0, 60), [names]);
   const nearStars = useMemo(() => names.filter((s) => s.n && s.d && s.d < 6).sort((a, b) => a.d! - b.d!), [names]);
   const results = useMemo(() => {
-    const n = norm(q);
+    const n = fold(q);
     if (!n) return null;
     const out: { key: string; name: string; sub: string }[] = [];
-    for (const b of BODIES) if (norm(b.name).includes(n)) out.push({ key: b.id, name: b.name, sub: b.kind === 'moon' ? `Moon of ${b.parent}` : b.kind });
-    for (const t of [...VIEWS, ...NEBULAE, ...CLUSTERS, ...GALAXIES]) if (norm(t.name).includes(n) || t.aliases.some((a) => norm(a).includes(n))) out.push({ key: t.key, name: t.name, sub: t.sub });
-    for (const s of names) { if (out.length > 40) break; if ((s.n && norm(s.n).includes(n)) || (s.b && norm(s.b).includes(n))) out.push({ key: `star:${s.i}`, name: s.n || s.b!, sub: [s.n ? s.b : null, s.sp].filter(Boolean).join(' · ') }); }
+    for (const b of BODIES) if (fold(b.name).includes(n)) out.push({ key: b.id, name: b.name, sub: b.kind === 'moon' ? `Moon of ${b.parent}` : b.kind });
+    for (const t of [...VIEWS, ...NEBULAE, ...CLUSTERS, ...GALAXIES]) if (fold(t.name).includes(n) || t.aliases.some((a) => fold(a).includes(n))) out.push({ key: t.key, name: t.name, sub: t.sub });
+    for (const s of names) { if (out.length > 40) break; if ((s.n && fold(s.n).includes(n)) || (s.b && fold(s.b).includes(n))) out.push({ key: `star:${s.i}`, name: s.n || s.b!, sub: [s.n ? s.b : null, s.sp].filter(Boolean).join(' · ') }); }
     return out.slice(0, 40);
   }, [q, names]);
-
-  const Item = ({ k, name, sub, glyph }: { k: string; name: string; sub?: string; glyph?: string }) => (
-    <button class={`cn-item${focus === k ? ' on' : ''}`} onClick={() => fly(k)}>
-      <span class={`cn-glyph g-${glyph || 'dot'}`} />
-      <span class="cn-name">{name}</span>
-      {sub && <span class="cn-sub">{sub}</span>}
-    </button>
-  );
 
   return (
     <aside class={`panel left cosmos-nav glass hi${open ? '' : ' collapsed'}`} onPointerMove={glassTrack}>
@@ -144,16 +146,13 @@ function CosmosNav() {
   );
 }
 
-/** map a 3D focus to the matching object in the planetarium */
-function skyKeyFor(key: string): { key?: string; ra?: number; dec?: number } | null {
-  if (key === 'Sun') return { key: 'sun' };
-  if (['Mercury', 'Venus', 'Moon', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'].includes(key)) return { key: `planet:${key}` };
-  if (key.startsWith('star:')) return { key };
-  const t = [...NEBULAE, ...CLUSTERS, ...GALAXIES].find((x) => x.key === key);
-  if (!t) return null;
+/** the same object in the sky view, where it has one */
+function skyKeyFor(key: string): string | null {
+  if (['Mercury', 'Venus', 'Moon', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune'].includes(key)) return `planet:${key}`;
+  if (key.startsWith('star:')) return key;
+  const t = [...NEBULAE, ...CLUSTERS, ...GALAXIES].find((x) => x.key === key); if (!t) return null;
   const m = t.aliases.map((a) => a.match(/^M(\d+)$/)).find(Boolean);
-  const d = dsoList.value.find((x) => (m && x.m === +m[1]) || t.aliases.some((a) => norm(a) === norm(x.id)));
-  return d ? { key: `dso:${d.id}`, ra: d.ra, dec: d.de } : { ra: t.ra, dec: t.dec };
+  return catalog.value?.dsos.find((x) => (m && x.messier === +m[1]) || t.aliases.some((a) => `dso:${a}`.toLowerCase() === x.key.toLowerCase()))?.key ?? null;
 }
 
 function FocusCard() {
@@ -181,25 +180,12 @@ function FocusCard() {
       )}
       <div class="cc-actions">
         {facts.length > 4 && <button class="btn sm" onClick={() => setMore(!more)}>{more ? 'Less' : 'More facts'}</button>}
-        {sky && <button class="btn sm" onClick={() => {
-          view.value = 'sky';
-          if (sky.key) selected.value = sky.key;
-          if (sky.ra != null) skyAim.value = { ra: sky.ra, dec: sky.dec, fov: 30, n: Date.now() };
-          else if (sky.key?.startsWith('star:')) { const c = getCosmos(); if (c) { const p = c.starWorldKm(+sky.key.slice(5)); const { ra, dec } = vec2radec(eqFromWorld(p)); skyAim.value = { ra, dec, fov: 40, n: Date.now() }; } }
-          else if (sky.key) skyAim.value = { key: sky.key, n: Date.now() };
-        }}><I.eye /> In my sky tonight</button>}
+        {sky && session.value && <button class="btn sm" onClick={() => showInSky(sky)}><I.eye /> In my sky tonight</button>}
         <button class="btn sm solid" onClick={() => { chatOpen.value = true; askAstro(`Tell me something remarkable about ${i.name}.`); }}><I.sparkle /> Ask Astro</button>
       </div>
     </section>
   );
 }
-/** world (ecliptic, three axes) → J2000 equatorial */
-function eqFromWorld(w: [number, number, number]): [number, number, number] {
-  const ex = w[0], ey = -w[2], ez = w[1];
-  const e = 23.4392911 * Math.PI / 180, c = Math.cos(e), s = Math.sin(e);
-  return [ex, c * ey - s * ez, s * ey + c * ez];
-}
-
 function TimeDock() {
   const t = simTime.value;
   const rate = live.value ? 1 : timeRate.value;
@@ -209,9 +195,8 @@ function TimeDock() {
       <div class="td-date"><span class="mono">{d}</span><span class="caps">UTC</span></div>
       <div class="seg sm">
         {RATES.map(([r, l]) => (
-          <button class={(r === 1 ? live.value : !live.value && rate === r) ? 'on' : ''} onClick={() => {
+          <button class={(FAR.has(r) ? 'far ' : '') + ((r === 1 ? live.value : !live.value && rate === r) ? 'on' : '')} onClick={() => {
             if (r === 1) { goLive(); return; }
-            if (live.value) setTime(new Date(simTime.value));
             live.value = false; timeRate.value = r;
           }}>{r === 0 ? <I.pause /> : l}</button>
         ))}
