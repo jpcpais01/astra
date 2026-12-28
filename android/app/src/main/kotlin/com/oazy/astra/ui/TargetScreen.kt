@@ -117,6 +117,8 @@ private fun Shoot(s: Session, r: Ranked) {
         else {
             val total = min(need, LONGEST)
             add("Exposures" to "${max(1, (total * 60 / sub).toInt())} × ${if (sub < 5) fmt(sub, 1) else fmt(sub)} s" + if (g.smart != null && g.mount == Mount.EQ) " in EQ mode" else "")
+            val b = bortle(s.sqm); val dark = at.verdict.darkMinutes
+            add("Light pollution" to "Bortle $b" + if (dark != null && dark < need) ". Only ${fmtMinutes(dark)} in a dark sky" else "")
             if (open < total) add("In your view for" to "${fmtMinutes(open)}, so spread it over several nights")
             val (w, h) = mosaic(t, g.field!!)
             if (w * h > 1) add("Framing" to "$w × $h mosaic")

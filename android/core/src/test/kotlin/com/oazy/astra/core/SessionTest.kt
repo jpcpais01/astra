@@ -104,6 +104,18 @@ class SessionTest {
         }
     }
 
+    @Test fun shootingTimeFollowsTheBortleClass() {
+        // one sky per Bortle class, without a Moon
+        val skies = listOf(22.0, 21.9, 21.8, 21.1, 20.0, 19.2, 18.6, 18.1, 17.5)
+        skies.forEachIndexed { i, q -> assertEquals(i + 1, bortle(q)) }
+        fun minutes(name: String) = skies.map { q -> evaluate(catalog.dsos.first { it.name == name }, preset("dwarf3"), Conditions(q, 0.2, 1.8, 65.0, 180.0, -40.0, 38.7)).also { v -> assertTrue(v.darkMinutes!! <= v.minutes!!) } }
+        for (n in listOf("Pleiades", "Orion Nebula", "Hercules Cluster", "Andromeda Galaxy", "Whirlpool Galaxy", "Rosette Nebula", "North America Nebula", "Double Cluster")) {
+            val v = minutes(n); println("%-22s".format(n) + v.joinToString("") { "%10s".format(it.label) })
+            v.zipWithNext { x, y -> assertTrue("$n takes no less under a brighter sky", y.minutes!! >= x.minutes!!) }
+            assertTrue("$n takes much longer in a city than in the country", v[7].minutes!! >= 2 * v[3].minutes!!)
+        }
+    }
+
     @Test fun search() {
         assertEquals(31, catalog.search("m31").first().messier)
         assertEquals(31, catalog.search("Andromeda gal").first().messier)

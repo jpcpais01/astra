@@ -27,7 +27,7 @@ class Conditions(val skySB: Double, val k: Double, val seeing: Double, val alt: 
 /** How much a target asks of you: the one judgement the app shows */
 enum class Effort { EASY, MEDIUM, HARD, OUT_OF_REACH }
 
-class Verdict(val score: Int, val notes: List<String>, val detail: List<Pair<String, String>>, /** contrast margin or SNR */ val margin: Double, val eyepiece: String? = null, /** exposure that makes a good picture of a deep-sky object */ val minutes: Int? = null) {
+class Verdict(val score: Int, val notes: List<String>, val detail: List<Pair<String, String>>, /** contrast margin or SNR */ val margin: Double, val eyepiece: String? = null, /** exposure that makes a good picture of a deep-sky object */ val minutes: Int? = null, /** the same without light pollution or a Moon */ val darkMinutes: Int? = null) {
     val effort = when {
         minutes != null -> if (score <= 0 || minutes > LONGEST) Effort.OUT_OF_REACH else if (minutes <= 30) Effort.EASY else if (minutes <= 120) Effort.MEDIUM else Effort.HARD
         score >= 65 -> Effort.EASY; score >= 48 -> Effort.MEDIUM; score >= 30 -> Effort.HARD; else -> Effort.OUT_OF_REACH
@@ -42,7 +42,7 @@ class Verdict(val score: Int, val notes: List<String>, val detail: List<Pair<Str
 }
 /** The most exposure worth suggesting for one night */
 const val LONGEST = 300
-private val STEPS = intArrayOf(5, 10, 15, 20, 30, 45, 60, 90, 120, 150, 180, 240, 300)
+private val STEPS = intArrayOf(5, 10, 15, 20, 25, 30, 40, 50, 60, 90, 120, 150, 180, 240, 300)
 private fun roundMinutes(m: Double) = STEPS.firstOrNull { it >= m * 0.9 } ?: Int.MAX_VALUE
 fun fmtMinutes(m: Int) = if (m < 60) "$m min" else "${fmt(m / 60.0, if (m % 60 == 0) 0 else 1)} h"
 /** exposure the signal is judged at; what a target needs follows from it */
@@ -74,11 +74,11 @@ private fun pointLimit(g: Gear, m: Gear.Magnification, sky: Double): Double {
 private fun toScore(logMargin: Double) = clamp(50 + 40 * logMargin, 0.0, 100.0)
 private fun seeingAt(c: Conditions) = c.seeing * airmass(max(c.alt, 5.0)).pow(0.6)
 
-private fun finish(score: Double, c: Conditions, notes: MutableList<String>, detail: List<Pair<String, String>>, margin: Double, eyepiece: String? = null, need: Double? = null): Verdict {
-    if (c.alt < 0) return Verdict(0, listOf("Below the horizon"), detail, margin, eyepiece, need?.let(::roundMinutes))
+private fun finish(score: Double, c: Conditions, notes: MutableList<String>, detail: List<Pair<String, String>>, margin: Double, eyepiece: String? = null, need: Double? = null, dark: Double? = null): Verdict {
+    if (c.alt < 0) return Verdict(0, listOf("Below the horizon"), detail, margin, eyepiece, need?.let(::roundMinutes), dark?.let(::roundMinutes))
     var s = score
     if (c.alt < 15) { s *= 0.55 + 0.03 * c.alt; notes.add(0, "Low in the sky at ${fmt(c.alt)}°") }
-    return Verdict(s.roundToInt(), notes, detail, margin, eyepiece, need?.let(::roundMinutes))
+    return Verdict(s.roundToInt(), notes, detail, margin, eyepiece, need?.let(::roundMinutes), dark?.let(::roundMinutes))
 }
 
 /** Judges the view through clear air. Clouds are reported separately, so a cloudy forecast doesn't hide what is up. */
@@ -156,9 +156,11 @@ private fun evalImaging(t: Target, g: Gear, c: Conditions): Verdict {
     val bin = max(1, (1.5 / f.scale).roundToInt()).toDouble()
     val px = f.scale * f.scale * bin * bin
     val obj = F0 * 10.0.pow(-0.4 * sb) * px * area * cam.qe * if (narrow) 0.6 else 1.0
-    val sky = F0 * 10.0.pow(-0.4 * c.skySB) * px * area * cam.qe * if (narrow) 0.12 else 1.0
+    fun glow(sb: Double) = F0 * 10.0.pow(-0.4 * sb) * px * area * cam.qe * if (narrow) 0.12 else 1.0
+    val sky = glow(c.skySB); val natural = min(glow(NATURAL_SKY), sky)
     val exposure = n * sub
-    val snr = obj * exposure / sqrt((obj + sky) * exposure + n * cam.readNoise * cam.readNoise * bin * bin + 0.002 * exposure * bin * bin)
+    fun snrUnder(sky: Double) = obj * exposure / sqrt((obj + sky) * exposure + n * cam.readNoise * cam.readNoise * bin * bin + 0.002 * exposure * bin * bin)
+    val snr = snrUnder(sky)
     // structure shows at lower signal when it spans many pixels
     var lm = log10(max(snr, 0.01) / 3.5) + 0.3 * log10(clamp((t.a ?: 1.0) / 5, 0.5, 12.0))
     if (t.kind == Kind.STAR) {
@@ -174,13 +176,20 @@ private fun evalImaging(t: Target, g: Gear, c: Conditions): Verdict {
     detail += "Exposures" to "${fmt(n)} × ${fmt(sub, if (sub < 5) 1 else 0)} s"
     detail += "Exposure limit" to limit
     detail += "Fills" to "${(min(fill, 9.99) * 100).roundToInt()}% of the frame"
-    return finish(toScore(lm), c, notes, detail, snr, need = exposureFor(lm))
+    val dark = darkExposure(lm + log10(snrUnder(natural) / snr))
+    return finish(toScore(lm), c, notes, detail, snr, need = dark * ((obj + sky) / (obj + natural)).pow(SKY_COST), dark = dark)
 }
 /**
- * Minutes that make a picture worth keeping. Signal over noise grows with the square root of time, but the judgement is of
- * an object's average surface: a faint one shows its bright heart sooner, and even a bright one gains from a proper stack.
+ * Minutes that make a picture worth keeping under a natural, moonless sky. Signal over noise grows with the square root of
+ * time, but the judgement is of an object's average surface: a faint one shows its bright heart sooner, and even a bright
+ * one gains from a proper stack.
  */
-private fun exposureFor(lm: Double) = max(10.0, JUDGED * 10.0.pow(2 * (0.2 - lm)).pow(0.6))
+private fun darkExposure(lm: Double) = max(10.0, JUDGED * 10.0.pow(2 * (0.2 - lm)).pow(0.6))
+/**
+ * How light pollution and moonlight stretch that time. The same picture takes as much longer as there is more light behind
+ * the target (power 1, about 2.5 times per magnitude); a little less is asked, as nobody expects a dark-sky picture from a city.
+ */
+private const val SKY_COST = 0.75
 
 /** Panels needed to cover a target, with 15% overlap */
 fun mosaic(t: Target, f: Gear.Field): Pair<Int, Int> {

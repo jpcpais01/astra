@@ -48,7 +48,8 @@ from the coordinates without a network, and the phone supplies the clock-change 
 ## How targets are ranked
 
 `core/Quality.kt` estimates how long a target must be shot with the chosen gear ("20 min") from its surface brightness, the
-sky's brightness, the Moon and its height. Eyepiece gear gets Easy, Visible or Hard. Lists put the best picks first.
+sky's brightness, the Moon and its height. A dark-sky time comes first, then light pollution and moonlight stretch it, so
+the same target takes about four times longer in Bortle 8 than in Bortle 4. Eyepiece gear gets Easy, Visible or Hard. Lists put the best picks first.
 
 ## Gear facts
 

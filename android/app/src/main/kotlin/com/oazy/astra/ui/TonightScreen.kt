@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -128,19 +129,26 @@ private fun Highlights(m: AstraModel, s: Session) {
 
 /** Seven nights to choose from, each with how clear it will be */
 @Composable
-private fun Week(m: AstraModel) = Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+private fun Week(m: AstraModel) = BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 10.dp)) {
     val p = palette
+    // the date goes beside the day where there's room, else under it
+    val beside = maxWidth / LocalDensity.current.fontScale >= 335.dp
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
     for (o in m.outlooks) {
         val on = o.date == m.date; val clear = o.cloud?.let { 1 - it }
         Column(
-            Modifier.weight(1f).clip(TileShape).background(if (on) p.raised else androidx.compose.ui.graphics.Color.Transparent).selectable(on, role = Role.RadioButton) { m.plan(o.date) }.padding(vertical = 10.dp).semantics { contentDescription = dayName(o.date) + (clear?.let { ", ${(it * 100).roundToInt()}% clear" } ?: "") },
+            (if (beside) Modifier else Modifier.weight(1f)).clip(TileShape).background(if (on) p.raised else androidx.compose.ui.graphics.Color.Transparent).selectable(on, role = Role.RadioButton) { m.plan(o.date) }.padding(horizontal = if (beside) 6.dp else 0.dp, vertical = 10.dp).semantics { contentDescription = "${dayName(o.date)} ${o.date.dayOfMonth}" + (clear?.let { ", ${(it * 100).roundToInt()}% clear" } ?: "") },
             Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
         ) {
-            T(if (o.date == m.today) "Today" else dayName(o.date).take(3), Type.label, if (on) p.ink else p.ink3, lines = 1)
+            val day = @Composable { T(if (o.date == m.today) "Today" else dayName(o.date).take(3), Type.label, if (on) p.ink else p.ink2, lines = 1) }
+            val number = @Composable { T("${o.date.dayOfMonth}", Type.label.copy(fontSize = Type.label.fontSize * 0.88f), if (on) p.ink2 else p.ink3, lines = 1) }
+            if (beside) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { Box(Modifier.alignByBaseline()) { day() }; Box(Modifier.alignByBaseline()) { number() } }
+            else Column(horizontalAlignment = Alignment.CenterHorizontally) { day(); number() }
             Canvas(Modifier.size(24.dp, 4.dp)) {
                 val r = CornerRadius(size.height / 2); drawRoundRect(p.line, cornerRadius = r)
                 if (clear != null && clear > 0.05) drawRoundRect(if (on) p.ink else p.ink2, size = Size(max(size.height, size.width * clear.toFloat()), size.height), cornerRadius = r)
             }
         }
+    }
     }
 }
