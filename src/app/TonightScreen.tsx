@@ -41,7 +41,7 @@ function Week() {
         const clear = o.cloud == null ? null : 1 - o.cloud, today = o.date === m.today.value, on = o.date === m.date.value;
         return (
           <button key={o.date} role="radio" aria-checked={on} aria-label={dayName(o.date) + (clear == null ? '' : `, ${fmt(clear * 100)}% clear`)} title={dayName(o.date)} onClick={() => m.plan(o.date)}>
-            <T s="label" as="span" one>{today ? 'Today' : dayName(o.date).slice(0, 3)}</T><i>{clear != null && clear > 0.05 && <b style={{ width: `${clear * 100}%` }} />}</i>
+            <T s="label" as="span" class="t-day">{today ? 'Today' : dayName(o.date).slice(0, 3)}<small>{+o.date.slice(8)}</small></T><i>{clear != null && clear > 0.05 && <b style={{ width: `${clear * 100}%` }} />}</i>
           </button>
         );
       })}
