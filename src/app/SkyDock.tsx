@@ -77,7 +77,7 @@ export function TimeBar({ s }: { s: Session }) {
   };
   return (
     <div class="k-time">
-      {back ? <button class="k-time-now" title="Back to now" onClick={() => { glide.stop(); m.goLive(); }}><T s="strong" as="span" one>{clock.time(t)}</T><T s="label" as="span" one>Back to now</T></button>
+      {back ? <button class="k-time-now" title="Back to now" onClick={() => { glide.stop(); m.goLive(); }}><T s="strong" as="span" one>{clock.time(t)}</T><T s="label" c="sun" as="span" one>Back to now</T></button>
         : <div class="k-time-now"><T s="strong" one>{clock.time(t)}</T><T s="label" c="ink3" one>{day}</T></div>}
       <div class="k-slider" role="slider" tabIndex={0} aria-label="Time of night" aria-valuemin={a} aria-valuemax={b} aria-valuenow={clamp(t, a, b)} aria-valuetext={clock.time(t)} onKeyDown={key}
         onPointerDown={glide.press} onPointerMove={glide.move} onPointerUp={glide.release} onPointerCancel={glide.release}>
