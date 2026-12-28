@@ -39,6 +39,7 @@ Raise `versionCode` in `app/build.gradle.kts` for every release.
 ## Times
 
 The app has one clock, "now". Only the slider in the sky view shows another moment, and leaving the sky resets it.
+The slider (`core/Glide.kt`) moves by how far the finger goes, slowly at first, and its track never changes size.
 The strip of days on Tonight plans another night for the whole app.
 
 Every time is shown in the place's own time zone, summer and winter time included. `core/TimeZones.kt` finds the zone

@@ -132,6 +132,17 @@ class SessionTest {
         assertTrue(Session.outlook(night, hours { 100.0 }).clear == null)
     }
 
+    @Test fun timeSliderStartsHeavyAndNeverJumps() {
+        assertTrue("barely moves at first", Glide.weighted(4.0) in 0.1..0.5)
+        assertEquals("then keeps up with the finger", 1.0, Glide.weighted(151.0) - Glide.weighted(150.0), 0.01)
+        assertEquals(-Glide.weighted(30.0), Glide.weighted(-30.0), 1e-12)
+        var last = 0.0; for (i in 1..200) { val w = Glide.weighted(i * 0.5); assertTrue(w - last in 0.0..0.5); last = w }
+        var at = 0.0; repeat(30) { at = Glide.step(at, 100.0, 1 / 60.0) }; assertTrue(at in 99.0..100.0)
+        // a sky for every frame of a drag: this has to be quick
+        val s = session(lisbon, preset("dwarf3")); repeat(50) { s.snapshot(s.night.middle + it).planets }
+        val t0 = System.nanoTime(); repeat(200) { s.snapshot(s.night.middle + it * 60000L).planets }; println("one sky: %.2f ms".format((System.nanoTime() - t0) / 2e8))
+    }
+
     @Test fun cameraRoundTrip() {
         val cam = SkyCamera.looking(1080.0, 2000.0, 70.0, 35.0, 200.0)
         val p = cam.project(altAzToWorld(35.0, 200.0))!!

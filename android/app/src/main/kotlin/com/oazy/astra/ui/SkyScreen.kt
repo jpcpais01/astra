@@ -15,6 +15,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,6 +29,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -51,9 +54,11 @@ import com.oazy.astra.gl.SkyRenderer
 import com.oazy.astra.gl.SkyScene
 import com.oazy.astra.ui.SkyOverlay.draw
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /** The live sky. Stays in the composition while other tabs cover it, so coming back is instant; [active] says it is in front. */
@@ -82,9 +87,10 @@ fun SkyScreen(m: AstraModel, active: Boolean) {
         owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) }
     }
 
-    // the sky follows the clock: at once while scrubbing, and once a second when live
+    // the sky follows the clock: every frame while scrubbing, and once a second when live. Each sky is finished before the
+    // next is begun, always with the newest time, so a slow phone draws fewer steps rather than none
     LaunchedEffect(active, s, m.domes, m.layers.light) {
-        if (active) snapshotFlow { m.time }.collectLatest { t ->
+        if (active) snapshotFlow { m.time }.collect { t ->
             val n = withContext(Dispatchers.Default) { SkyScene(s.snapshot(t, m.layers.light), m.domes, m.layers.light) }
             scene = n
             m.selected?.let { k -> s.find(k, n.snap)?.let { m.sky.track(worldToAltAz(refracted(n.world * it.vec))) } }
@@ -127,7 +133,7 @@ fun SkyScreen(m: AstraModel, active: Boolean) {
             val w = size.width.toInt(); if (w > 1080) v.holder.setFixedSize(1080, (size.height * 1080 / size.width).toInt())
         })
         val measure = rememberTextMeasurer(256); val p = palette
-        val chosen = m.selected?.let { k -> remember(k, s, m.time / 60000) { s.find(k, s.snapshot(m.time)) } }
+        val chosen = m.selected?.let { k -> scene?.snap?.let { at -> remember(k, s, at) { s.find(k, at) } } }
         Canvas(room.onGloballyPositioned { size = Size(it.size.width.toFloat(), it.size.height.toFloat()) }.skyTouch(m.sky, { size.height },
             onTap = { x, y -> val sc = scene; val c = camera; if (sc != null && c != null && !m.shapingView) {
                 val key = SkyOverlay.pick(catalog, sc, c, m.layers, m.open, m.saved, x, y, density)
@@ -236,30 +242,70 @@ private fun Modifier.skyTouch(sky: SkyControl, height: () -> Float, onTap: (Floa
     return pointerInteropFilter { h.on(it) }
 }
 
-/** The night from sunset to sunrise. Drag to move through it. */
+/** The night from sunset to sunrise. Drag anywhere on it to move through the night, or tap a spot to glide there. */
 @Composable
 private fun TimeBar(m: AstraModel, s: Session) {
     val clock = LocalClock.current; val n = s.night; val span = remember(n) { n.span() }; val p = palette
+    val away = !m.live && m.date == m.today
+    // its parts never change size: the slider must not move under the finger
     Row(Modifier.fillMaxWidth().clip(Pill).background(p.glass).border(1.dp, p.line, Pill).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.width(78.dp).heightIn(min = 44.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        Column(Modifier.width(94.dp).heightIn(min = 44.dp).clip(Pill).then(if (away) Modifier.background(p.raised).clickable(role = Role.Button) { m.goLive() } else Modifier), Arrangement.Center, Alignment.CenterHorizontally) {
             T(clock.time(m.time), Type.strong, lines = 1)
-            T(if (m.live) "Now" else if (m.date == m.today) "Tonight" else dayName(m.date), Type.label, p.ink3, lines = 1)
+            T(if (m.live) "Now" else if (away) "Back to now" else dayName(m.date), Type.label, if (away) p.sun else p.ink3, lines = 1)
         }
-        Canvas(Modifier.weight(1f).height(44.dp).timeDrag(span, { m.choose(it) }).semantics { contentDescription = "Time of night, ${clock.time(m.time)}" }) {
-            val h = 8.dp.toPx(); val y = size.height / 2
+        Spacer(Modifier.width(10.dp))
+        Canvas(Modifier.weight(1f).height(44.dp).timeDrag(span, { m.time }, { m.choose(it) }).semantics { contentDescription = "Time of night, ${clock.time(m.time)}" }) {
+            val h = 8.dp.toPx(); val y = size.height / 2; val r = 9.dp.toPx()
             drawRoundRect(nightBrush(n, p, size.width), Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h)); drawRoundRect(p.line, Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h))
             fun x(t: Long) = ((t - span.first).toFloat() / (span.last - span.first)).coerceIn(0f, 1f) * size.width
             drawRoundRect(p.ink.copy(alpha = 0.16f), Offset(x(n.window.first), y - h / 2), Size(x(n.window.last) - x(n.window.first), h), CornerRadius(h))
-            drawCircle(p.ink, 9.dp.toPx(), Offset(x(m.time).coerceIn(9.dp.toPx(), size.width - 9.dp.toPx()), y))
+            drawCircle(p.ink, r, Offset(x(m.time).coerceIn(r, size.width - r), y))
         }
-        Spacer(Modifier.width(8.dp))
-        if (!m.live && m.date == m.today) Box(Modifier.height(44.dp).clip(Pill).background(p.raised).clickable(role = Role.Button) { m.goLive() }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) { T("Back to now", Type.small, lines = 1) } else Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(14.dp))
+    }
+}
+
+/** Moves the time by how far the finger goes, not to where it lands, and glides there frame by frame (see [Glide]) */
+@Composable
+private fun Modifier.timeDrag(span: LongRange, time: () -> Long, onTime: (Long) -> Unit): Modifier {
+    val scope = rememberCoroutineScope(); val set by rememberUpdatedState(onTime); val get by rememberUpdatedState(time)
+    return pointerInput(span) {
+        var goal = 0.0; var glide: Job? = null
+        fun head(to: Double) {
+            goal = to.coerceIn(span.first.toDouble(), span.last.toDouble())
+            if (glide?.isActive == true) return
+            glide = scope.launch {
+                var at = get().toDouble(); var shown = get(); var last = withFrameNanos { it }
+                while (true) {
+                    val now = withFrameNanos { it }
+                    // the clock went back to now, or another night was chosen: let go
+                    if (abs(get() - shown) > 2000) break
+                    at = Glide.step(at, goal, ((now - last) / 1e9).coerceAtMost(0.05)); last = now
+                    val there = abs(goal - at) < 1000; shown = (if (there) goal else at).toLong(); set(shown)
+                    if (there) break
+                }
+            }
+        }
+        awaitEachGesture {
+            val down = awaitFirstDown(); down.consume(); glide?.cancel()
+            val from = get().coerceIn(span).toDouble(); val perPx = (span.last - span.first).toDouble() / size.width
+            var reach = 0f
+            while (true) {
+                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                val d = c.position.x - down.position.x; reach = maxOf(reach, abs(d)); c.consume()
+                if (!c.pressed) {
+                    if (reach < 4.dp.toPx() && c.uptimeMillis - down.uptimeMillis < 300) head(span.first + perPx * down.position.x)
+                    break
+                }
+                if (reach >= 1.dp.toPx()) head(from + Glide.weighted((d / density).toDouble()) * density * perPx)
+            }
+        }
     }
 }
 
 @Composable
 private fun SelectedCard(m: AstraModel, s: Session, key: String) {
-    val now by produceState<Ranked?>(null, key, s, m.time / 60000) { value = withContext(Dispatchers.Default) { val n = s.snapshot(m.time); s.find(key, n)?.let { t -> s.rank(t, n) } } }
+    val now by produceState<Ranked?>(null, key, s) { snapshotFlow { m.time / 60000 }.collect { value = withContext(Dispatchers.Default) { val n = s.snapshot(m.time); s.find(key, n)?.let { t -> s.rank(t, n) } } } }
     val r = now?.takeIf { it.key == key }; val p = palette; val clock = LocalClock.current
     Column(Modifier.fillMaxWidth().clip(CardShape).background(p.glass).border(1.dp, p.line, CardShape).clickable(role = Role.Button, onClickLabel = "Open details") { m.opened = key }.padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
